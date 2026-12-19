@@ -223,7 +223,7 @@ export function BattleScreen({ level, settings, onSettings, onExit, onRetry, onP
         </>
       )}
 
-      {showHelp && (
+      {showHelp && !error && (
         <div className="modal-back" onClick={closeHelp}>
           <div className="panel modal-card" onClick={(e) => e.stopPropagation()}>
             <h2 className="mb-2 text-lg font-bold text-[#ffe9a8]">怎麼玩</h2>
