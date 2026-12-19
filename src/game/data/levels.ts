@@ -67,7 +67,7 @@ export const LEVELS: LevelDef[] = [
     ],
     startGold: 380,
     lives: 20,
-    hpScale: 1.4,
+    hpScale: 1.6,
     ready: true,
     waves: [
       { reward: 60, tip: "哥布林斥候來了！先在第一個轉角旁蓋箭塔。", groups: [{ kind: "goblin", count: 6, interval: 1.2, delay: 0 }] },

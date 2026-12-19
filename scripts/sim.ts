@@ -10,7 +10,7 @@ function seeded(seed: number) {
 
 const level = { ...LEVELS[0], hpScale: Number(process.env.HP ?? LEVELS[0].hpScale) };
 const randomSpots = process.env.RAND === '1';
-const mix: TowerKind[] = (process.argv[2] ?? "archer,cannon,mage,archer,mage,cannon").split(",") as TowerKind[];
+const mix: TowerKind[] = (process.argv[2] ?? "archer,barracks,mage,cannon,frost,general,archer,mage").split(",") as TowerKind[];
 const results: string[] = [];
 for (let seed = 1; seed <= 5; seed++) {
   const b = new Battle(level, seeded(seed));
@@ -38,11 +38,14 @@ for (let seed = 1; seed <= 5; seed++) {
       if (b.gold >= TOWERS[kind].levels[0].cost) {
         const spot = spots.find((s) => b.canBuildAt(s.c, s.r))!;
         if (b.build(kind, spot.c, spot.r)) built++;
+        else built++;
       }
     } else {
-      const low = [...b.towers].filter((t) => t.level < 3).sort((a, c) => a.level - c.level)[0];
-      const cost = low ? b.upgradeCost(low) : null;
-      if (low && cost !== null && b.gold >= cost + 20) b.upgrade(low);
+      const maxLv = Number(process.env.MAXLV ?? 4);
+      const low = [...b.towers].filter((t) => t.level < maxLv).sort((a, c) => a.level - c.level)[0];
+      const br = ((low?.id ?? 0) % 2) as 0 | 1;
+      const cost = low ? b.upgradeCost(low, br) : null;
+      if (low && cost !== null && b.gold >= cost + 20) b.upgrade(low, br);
       else if (!low && b.gold >= 150) {
         const kind = mix[built % mix.length];
         const spot = spots.find((s) => b.canBuildAt(s.c, s.r));
@@ -52,7 +55,7 @@ for (let seed = 1; seed <= 5; seed++) {
     b.step(dt);
     b.drainEvents();
   }
-  results.push(`seed ${seed}: ${b.phase} wave ${b.wave}/${b.totalWaves} lives ${b.lives}/${b.maxLives} towers ${b.towers.map((t) => t.kind[0] + t.level).join(" ")} gold ${b.gold} t=${b.time.toFixed(0)}s`);
+  results.push(`seed ${seed}: ${b.phase} wave ${b.wave}/${b.totalWaves} lives ${b.lives}/${b.maxLives} towers ${b.towers.map((t) => t.kind.slice(0,2) + t.level).join(" ")} heroDead ${b.hero.dead} gold ${b.gold} t=${b.time.toFixed(0)}s`);
 }
 console.log(mix.join(","));
 console.log(results.join("\n"));

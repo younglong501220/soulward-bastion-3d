@@ -69,7 +69,7 @@ export function TitleScreen({ levels, progress, settings, onSettings, onStart }:
             </div>
           </section>
         ))}
-        <p className="pb-4 text-center text-xs text-[#f3ead2]/60">開發中版本 · 第一階段：王國邊城第 1 關</p>
+        <p className="pb-4 text-center text-xs text-[#f3ead2]/60">開發中版本 · 第二階段：七種塔、分支、合體、英雄與法術</p>
       </div>
     </main>
   );

@@ -115,7 +115,7 @@
   bottom: calc(10px + env(safe-area-inset-bottom));
   z-index: 20;
   display: grid;
-  grid-template-columns: minmax(150px, 1fr) auto minmax(150px, 1fr);
+  grid-template-columns: minmax(140px, 1fr) minmax(0, max-content) minmax(140px, 1fr);
   align-items: end;
   gap: 8px;
 }
@@ -182,27 +182,52 @@
   }
 }
 
-.build-dock {
+.dock-wrap {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+.build-dock {
   display: flex;
   gap: 6px;
   padding: 6px;
   border-radius: 12px;
   background: rgba(20, 15, 10, 0.72);
   border: 1px solid rgba(222, 184, 92, 0.5);
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 .dock-hint {
   position: absolute;
   bottom: calc(100% + 6px);
   left: 50%;
   transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
   white-space: nowrap;
   font-size: 12px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(24, 18, 12, 0.9);
+  background: rgba(24, 18, 12, 0.92);
   border: 1px solid rgba(255, 214, 107, 0.6);
   color: #ffe9a8;
+}
+.hint-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 22px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.tc-name {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+  white-space: nowrap;
 }
 .tower-card {
   position: relative;
@@ -211,8 +236,9 @@
   align-items: center;
   justify-content: center;
   gap: 1px;
-  width: 78px;
-  min-height: 72px;
+  flex: 0 0 auto;
+  width: 76px;
+  min-height: 70px;
   padding: 6px 4px;
   border-radius: 10px;
   color: #f3ead2;
@@ -239,8 +265,121 @@
 }
 .tower-panel {
   justify-self: end;
-  width: 236px;
+  width: 248px;
   padding: 8px 10px;
+}
+.tp-lines {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  opacity: 0.9;
+}
+.branch-btn {
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 13px;
+  color: #f3ead2;
+  background: linear-gradient(170deg, rgba(92, 66, 30, 0.95), rgba(44, 32, 16, 0.95));
+  border: 1px solid rgba(255, 214, 107, 0.6);
+}
+.branch-btn:hover:not(:disabled) {
+  border-color: #ffe066;
+}
+.branch-btn:disabled {
+  opacity: 0.5;
+}
+.btn-dark:disabled {
+  opacity: 0.45;
+}
+.btn-dark.btn-on {
+  border-color: #7dffb0;
+  box-shadow: 0 0 0 2px rgba(125, 255, 176, 0.5);
+}
+
+/* ---------- 左側：英雄與法術 ---------- */
+.side-rail {
+  position: absolute;
+  left: calc(10px + env(safe-area-inset-left));
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 20;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, auto);
+  gap: 6px;
+}
+.rail-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 12px;
+  color: #f3ead2;
+  background: linear-gradient(170deg, rgba(64, 48, 30, 0.95), rgba(30, 22, 14, 0.95));
+  border: 1.5px solid rgba(222, 184, 92, 0.55);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+.rail-btn:disabled {
+  opacity: 0.5;
+}
+.rail-on {
+  border-color: var(--tc, #ffe066);
+  box-shadow: 0 0 0 2px var(--tc, #ffe066), 0 0 14px var(--tc, #ffe066);
+}
+.rail-hero {
+  border-color: #ffd34d;
+}
+.rail-dead {
+  filter: grayscale(0.8);
+}
+.rail-hp {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 5px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.6);
+}
+.rail-hp span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: #ffd34d;
+}
+.rail-cd {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+.rail-cd-num {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 13px;
+  font-weight: 700;
+  padding-top: 20px;
+  text-shadow: 0 1px 2px #000, 0 0 3px #000;
+  pointer-events: none;
+}
+.rail-key {
+  position: absolute;
+  top: 1px;
+  right: 4px;
+  font-size: 9px;
+  opacity: 0.6;
 }
 .tower-panel-spacer,
 .wave-btn-spacer {
@@ -278,6 +417,13 @@
 .float-gold {
   color: #ffd66b;
   font-size: 15px;
+}
+.float-hurt {
+  color: #ff8a80;
+}
+.float-heal {
+  color: #6dffb0;
+  font-size: 18px;
 }
 
 /* ---------- 彈出視窗 ---------- */
@@ -336,6 +482,16 @@
   filter: grayscale(0.6);
 }
 
+/* ---------- 平板：塔卡片窄一點，七張排得下 ---------- */
+@media (max-width: 1000px) {
+  .tower-card {
+    width: 62px;
+  }
+  .tc-name {
+    font-size: 12px;
+  }
+}
+
 /* ---------- 手機橫放：介面縮小 ---------- */
 @media (max-height: 520px) {
   .hud-btn {
@@ -344,16 +500,43 @@
     padding: 0 6px;
   }
   .tower-card {
-    width: 66px;
-    min-height: 58px;
-    padding: 4px 3px;
+    width: 54px;
+    min-height: 54px;
+    padding: 3px 2px;
   }
-  .tower-card .text-sm {
-    font-size: 12px;
+  .hud-bottom {
+    grid-template-columns: minmax(120px, 1fr) minmax(0, max-content) minmax(120px, 1fr);
+  }
+  /* 橫放手機：塔資訊浮在右下角、下方列的上面，不跟塔卡片搶位置 */
+  .tower-panel {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 6px);
+    max-height: calc(100vh - 150px);
+    overflow-y: auto;
+  }
+  .tc-name {
+    font-size: 11px;
+  }
+  .hotkey {
+    display: none;
   }
   .tower-panel {
-    width: 210px;
+    width: 224px;
     padding: 6px 8px;
+  }
+  .tp-lines {
+    font-size: 11px;
+    line-height: 1.35;
+  }
+  .side-rail {
+    grid-template-rows: repeat(4, auto);
+    gap: 5px;
+    top: calc(50% - 14px);
+  }
+  .rail-btn {
+    width: 42px;
+    height: 42px;
   }
   .toast-stack {
     top: calc(56px + env(safe-area-inset-top));
@@ -381,5 +564,39 @@
   .tower-panel-spacer,
   .wave-btn-spacer {
     display: none;
+  }
+  .dock-wrap {
+    width: 100%;
+  }
+  .build-dock {
+    gap: 4px;
+    padding: 5px;
+  }
+  /* 置中，但放不下時還是能從最左邊捲起 */
+  .build-dock > :first-child {
+    margin-left: auto;
+  }
+  .build-dock > :last-child {
+    margin-right: auto;
+  }
+  .tower-card {
+    width: 46px;
+    min-height: 60px;
+    padding: 3px 1px;
+  }
+  .tc-name {
+    font-size: 10px;
+    white-space: normal;
+    word-break: break-all;
+  }
+  .hotkey {
+    display: none;
+  }
+  .side-rail {
+    top: calc(50% - 60px);
+  }
+  .rail-btn {
+    width: 44px;
+    height: 44px;
   }
 }

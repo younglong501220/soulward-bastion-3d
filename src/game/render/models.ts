@@ -211,10 +211,154 @@ function buildCannon(level: number): TowerVisual {
   return { root, head, spin: null, recoil, height: baseTop + 1.4 };
 }
 
-export function buildTower(kind: TowerKind, level: number): TowerVisual {
-  if (kind === "archer") return buildArcher(level);
-  if (kind === "mage") return buildMage(level);
-  return buildCannon(level);
+function buildBarracks(level: number): TowerVisual {
+  const root = new THREE.Group();
+  const head = new THREE.Group();
+  const w = 1.6 + level * 0.06;
+  root.add(stoneBase(w, 0.35));
+  // 兵營：石牆屋＋屋頂＋門
+  const wallMat = mat(level >= 3 ? C.stoneLight : level === 2 ? C.stone : 0xb08a5a);
+  root.add(mesh(new THREE.BoxGeometry(w * 0.85, 1.0 + level * 0.15, w * 0.7), wallMat, 0, 0.85 + level * 0.07, 0));
+  const roofH = 0.7 + level * 0.1;
+  const roof = mesh(new THREE.ConeGeometry(w * 0.72, roofH, 4), mat(level >= 3 ? C.roofBlue : C.roofRed), 0, 1.4 + level * 0.15 + roofH / 2, 0);
+  roof.rotation.y = Math.PI / 4;
+  roof.scale.z = 0.8;
+  root.add(roof);
+  root.add(mesh(new THREE.BoxGeometry(0.45, 0.7, 0.06), mat(C.woodDark), 0, 0.7, w * 0.36));
+  // 盾牌徽章
+  const shield = mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.05, 6), mat(level >= 3 ? C.gold : C.banner, { metal: 0.4, rough: 0.4 }), 0, 1.3 + level * 0.08, w * 0.36);
+  shield.rotation.x = Math.PI / 2;
+  root.add(shield);
+  // 旗桿
+  root.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.4, 4), mat(C.woodDark), w * 0.4, 1.6, -w * 0.3));
+  root.add(mesh(new THREE.BoxGeometry(0.03, 0.35, 0.5), mat(C.banner), w * 0.4, 2.1, -w * 0.3 + 0.25));
+  root.add(head);
+  return { root, head, spin: null, recoil: null, height: 2.4 + level * 0.2 };
+}
+
+function buildFrost(level: number): TowerVisual {
+  const root = new THREE.Group();
+  const head = new THREE.Group();
+  root.add(stoneBase(1.5, 0.35));
+  // 小神龕：石台＋白狐坐像＋冰晶
+  root.add(mesh(new THREE.CylinderGeometry(0.62, 0.72, 0.5, 8), mat(0xdfe8ee), 0, 0.6, 0));
+  const fur = mat(0xf4f8fb);
+  const body = new THREE.Group();
+  body.position.y = 0.85;
+  body.add(mesh(new THREE.BoxGeometry(0.42, 0.5, 0.55), fur, 0, 0.25, 0));
+  body.add(mesh(new THREE.BoxGeometry(0.36, 0.32, 0.36), fur, 0, 0.62, 0.15));
+  body.add(mesh(new THREE.ConeGeometry(0.1, 0.26, 4), fur, -0.11, 0.86, 0.12));
+  body.add(mesh(new THREE.ConeGeometry(0.1, 0.26, 4), fur, 0.11, 0.86, 0.12));
+  body.add(mesh(new THREE.BoxGeometry(0.16, 0.12, 0.16), fur, 0, 0.58, 0.38));
+  for (const s of [-1, 1]) body.add(mesh(new THREE.BoxGeometry(0.05, 0.04, 0.02), mat(0x2ad4ff, { emissive: 0x2ad4ff, emissiveIntensity: 1.2 }), s * 0.08, 0.66, 0.34, false));
+  // 尾巴：等級越高越多條
+  const tails = level === 1 ? 1 : level === 2 ? 3 : 9;
+  for (let i = 0; i < tails; i++) {
+    const a = (i / Math.max(1, tails - 1) - 0.5) * (tails > 1 ? 1.8 : 0);
+    const tail = mesh(new THREE.ConeGeometry(0.12, 0.7, 5), fur, Math.sin(a) * 0.25, 0.35, -0.3 - Math.cos(a) * 0.1);
+    tail.rotation.x = -0.9;
+    tail.rotation.z = a * 0.6;
+    body.add(tail);
+  }
+  head.add(body);
+  head.position.y = 0;
+  root.add(head);
+  const spin = new THREE.Group();
+  spin.position.y = 2.2;
+  const ice = mat(0xbff4ff, { emissive: 0x4fd8ff, emissiveIntensity: 0.9, rough: 0.15 });
+  for (let i = 0; i < 2 + level; i++) {
+    const a = (i / (2 + level)) * Math.PI * 2;
+    const shard = mesh(new THREE.OctahedronGeometry(0.12, 0), ice, Math.cos(a) * 0.55, 0, Math.sin(a) * 0.55, false);
+    shard.scale.y = 1.8;
+    spin.add(shard);
+  }
+  root.add(spin);
+  return { root, head, spin, recoil: null, height: 2.6 };
+}
+
+function buildGeneral(level: number): TowerVisual {
+  const root = new THREE.Group();
+  const head = new THREE.Group();
+  root.add(stoneBase(1.7, 0.35));
+  root.add(mesh(new THREE.BoxGeometry(1.5, 0.25, 1.1), mat(0x7a2a22), 0, 0.5, 0));
+  // 七爺（白、高帽）與八爺（黑、矮）兩尊神將
+  const armor = level >= 3 ? mat(C.gold, { metal: 0.6, rough: 0.35 }) : null;
+  const pair: Array<[number, number, number, number]> = [
+    [-0.4, 0xf2efe6, 1.25, 0x2a2a2a],
+    [0.4, 0x2b2b30, 1.0, 0xf2efe6],
+  ];
+  for (const [x, robe, h, hat] of pair) {
+    const g = new THREE.Group();
+    g.position.set(x, 0.62, 0);
+    g.add(mesh(new THREE.CylinderGeometry(0.2, 0.3, h * 0.7, 6), armor ?? mat(robe), 0, h * 0.35, 0));
+    g.add(mesh(new THREE.BoxGeometry(0.28, 0.28, 0.26), mat(robe === 0xf2efe6 ? 0xf7f4ee : 0x3a3a40), 0, h * 0.7 + 0.14, 0));
+    const hatM = mesh(new THREE.CylinderGeometry(0.1, 0.17, robe === 0xf2efe6 ? 0.55 : 0.2, 6), mat(hat), 0, h * 0.7 + 0.28 + (robe === 0xf2efe6 ? 0.27 : 0.1), 0);
+    g.add(hatM);
+    // 鎖鏈
+    const chain = mesh(new THREE.TorusGeometry(0.22, 0.03, 4, 10), mat(0x8a8f96, { metal: 0.8, rough: 0.3 }), 0.1, h * 0.45, 0.22);
+    chain.rotation.x = Math.PI / 2;
+    g.add(chain);
+    head.add(g);
+  }
+  // 香爐
+  root.add(mesh(new THREE.CylinderGeometry(0.16, 0.12, 0.18, 8), mat(0x9a6a2a, { metal: 0.5 }), 0, 0.72, 0.45));
+  root.add(head);
+  return { root, head, spin: null, recoil: null, height: 2.4 };
+}
+
+function buildBagua(level: number): TowerVisual {
+  const root = new THREE.Group();
+  const head = new THREE.Group();
+  root.add(stoneBase(1.5, 0.3));
+  root.add(mesh(new THREE.CylinderGeometry(0.75, 0.8, 0.25, 8), mat(0x6b2b1d), 0, 0.42, 0));
+  // 八卦盤：八邊形＋太極
+  const spin = new THREE.Group();
+  spin.position.y = 0.62;
+  const discMat = mat(level >= 3 ? C.gold : level === 2 ? 0xd8dde2 : 0xc98a3a, { metal: 0.6, rough: 0.35 });
+  spin.add(mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.1, 8), discMat, 0, 0, 0));
+  spin.add(mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.12, 16, 1, false, 0, Math.PI), mat(0xf4f1e8), 0, 0.02, 0));
+  spin.add(mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.12, 16, 1, false, Math.PI, Math.PI), mat(0x1d1d1d), 0, 0.02, 0));
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    spin.add(mesh(new THREE.BoxGeometry(0.22, 0.04, 0.06), mat(0x1d1d1d), Math.cos(a) * 0.5, 0.07, Math.sin(a) * 0.5));
+  }
+  root.add(spin);
+  // 浮在上方的大銅錢
+  const coin = new THREE.Group();
+  coin.position.y = 1.5;
+  const coinMesh = mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.06, 20), mat(0xffcf4d, { metal: 0.7, rough: 0.3, emissive: 0x6b4a00, emissiveIntensity: 0.5 }), 0, 0, 0, false);
+  coinMesh.rotation.x = Math.PI / 2;
+  coin.add(coinMesh);
+  coin.add(mesh(new THREE.BoxGeometry(0.14, 0.14, 0.08), mat(0x6b2b1d), 0, 0, 0, false));
+  head.add(coin);
+  root.add(head);
+  return { root, head, spin, recoil: null, height: 2.0 };
+}
+
+/** 第 4 級分支：在第 3 級模型上加一圈光環與頂飾，兩條分支用不同顏色 */
+function addBranchCrown(v: TowerVisual, branch: 0 | 1): void {
+  const color = branch === 0 ? 0xffd34d : 0x5df2c0;
+  const ring = mesh(new THREE.TorusGeometry(0.95, 0.06, 6, 28), mat(color, { emissive: color, emissiveIntensity: 1.1, metal: 0.4, rough: 0.3 }), 0, 0.28, 0, false);
+  ring.rotation.x = Math.PI / 2;
+  v.root.add(ring);
+  const gem = mesh(new THREE.OctahedronGeometry(0.2, 0), mat(color, { emissive: color, emissiveIntensity: 1.5, rough: 0.2 }), 0, v.height + 0.5, 0, false);
+  gem.name = "crown";
+  v.root.add(gem);
+  v.height += 0.5;
+}
+
+export function buildTower(kind: TowerKind, level: number, branch: 0 | 1 | null = null): TowerVisual {
+  const lv = Math.min(level, 3);
+  let v: TowerVisual;
+  if (kind === "archer") v = buildArcher(lv);
+  else if (kind === "mage") v = buildMage(lv);
+  else if (kind === "cannon") v = buildCannon(lv);
+  else if (kind === "barracks") v = buildBarracks(lv);
+  else if (kind === "frost") v = buildFrost(lv);
+  else if (kind === "general") v = buildGeneral(lv);
+  else v = buildBagua(lv);
+  if (level >= 4) addBranchCrown(v, branch ?? 0);
+  return v;
 }
 
 /* =============================== 敵人 =============================== */
@@ -247,7 +391,7 @@ function limb(geo: THREE.BufferGeometry, material: THREE.Material, pivot: [numbe
   return g;
 }
 
-function hpBar(y: number, width: number): { bar: THREE.Group; fill: THREE.Mesh } {
+export function hpBar(y: number, width: number): { bar: THREE.Group; fill: THREE.Mesh } {
   const bar = new THREE.Group();
   bar.position.y = y;
   const bg = new THREE.Mesh(new THREE.PlaneGeometry(width + 0.08, 0.2), new THREE.MeshBasicMaterial({ color: 0x14080a, transparent: true, opacity: 0.85, depthWrite: false }));

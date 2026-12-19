@@ -1,8 +1,9 @@
-import { ArrowUpCircle, RotateCw, Bomb, Coins, Crosshair, FastForward, Flag, Heart, HelpCircle, Home, RotateCcw, ScanEye, Sparkles, Star, Swords, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowUpCircle, Bomb, CircleDollarSign, CloudLightning, Coins, Crosshair, FastForward, Flag, Flame, Hammer, Heart, HelpCircle, Home, Link, Merge, RotateCcw, RotateCw, ScanEye, Shield, Snowflake, Sparkles, Star, Sword, Swords, Users, Volume2, VolumeX, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { gamePause } from "../pauseControl";
 import { starsFor, type LevelDef } from "../game/data/levels";
 import { TOWER_ORDER, TOWERS, type TowerKind } from "../game/data/towers";
+import { SPELL_ORDER, type SpellId } from "../game/data/spells";
 import { BattleView, type HudSnapshot } from "../game/render/BattleView";
 import { recordResult, saveSettings, type Progress, type Settings } from "../game/save";
 
@@ -21,7 +22,25 @@ interface Toast {
   alert: boolean;
 }
 
-const TOWER_ICON: Record<TowerKind, typeof Crosshair> = { archer: Crosshair, mage: Sparkles, cannon: Bomb };
+const TOWER_ICON: Record<TowerKind, typeof Crosshair> = {
+  archer: Crosshair,
+  mage: Sparkles,
+  cannon: Bomb,
+  barracks: Shield,
+  frost: Snowflake,
+  general: Link,
+  bagua: CircleDollarSign,
+};
+
+const SPELL_ICON: Record<SpellId, typeof Crosshair> = {
+  reinforce: Users,
+  meteor: Flame,
+  freeze: Snowflake,
+  heal: Hammer,
+  judge: CloudLightning,
+};
+
+const SPELL_KEYS: Record<string, SpellId> = { z: "reinforce", c: "meteor", v: "freeze", b: "heal", n: "judge" };
 
 export function BattleScreen({ level, settings, onSettings, onExit, onRetry, onProgress }: Props) {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -70,14 +89,21 @@ export function BattleScreen({ level, settings, onSettings, onExit, onRetry, onP
 
     const onKey = (e: KeyboardEvent) => {
       const v = viewRef.current;
-      if (!v || e.repeat) return;
-      const idx = ["1", "2", "3"].indexOf(e.key);
+      if (!v || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      const idx = ["1", "2", "3", "4", "5", "6", "7"].indexOf(e.key);
       if (idx >= 0) v.setBuildKind(TOWER_ORDER[idx]);
-      else if (e.key === "Escape") v.deselect();
-      else if (e.key === "u" || e.key === "U") v.upgradeSelected();
-      else if (e.key === "x" || e.key === "X") v.sellSelected();
-      else if (e.key === "q" || e.key === "Q") v.rotateView(Math.PI / 4);
-      else if (e.key === "e" || e.key === "E") v.rotateView(-Math.PI / 4);
+      else if (SPELL_KEYS[k]) v.spell(SPELL_KEYS[k]);
+      else if (e.key === "Escape") v.cancel();
+      else if (k === "u") v.upgradeSelected(0);
+      else if (k === "i") v.upgradeSelected(1);
+      else if (k === "x") v.sellSelected();
+      else if (k === "m") v.startMerge();
+      else if (k === "f") v.startRally();
+      else if (k === "h") v.selectHero();
+      else if (k === "r") v.heroSkill();
+      else if (k === "q") v.rotateView(Math.PI / 4);
+      else if (k === "e") v.rotateView(-Math.PI / 4);
       else if (e.code === "Space") {
         e.preventDefault();
         v.callNextWave();
@@ -167,36 +193,86 @@ export function BattleScreen({ level, settings, onSettings, onExit, onRetry, onP
             ))}
           </div>
 
+          {/* 左側：英雄與法術 */}
+          <div className="side-rail pointer-events-auto">
+            <button
+              type="button"
+              className={`rail-btn rail-hero ${hud.hero.selected ? "rail-on" : ""} ${hud.hero.dead ? "rail-dead" : ""}`}
+              onClick={() => v?.selectHero()}
+              title={`${hud.hero.name}：點一下再點地圖，英雄就走過去（H）`}
+              aria-label="選擇英雄"
+            >
+              <Shield className="h-5 w-5 text-[#ffe066]" />
+              <span className="rail-hp"><span style={{ width: `${(hud.hero.hp / hud.hero.maxHp) * 100}%` }} /></span>
+              {hud.hero.dead && <span className="rail-cd-num">{hud.hero.respawn}</span>}
+              <span className="rail-key">H</span>
+            </button>
+            <button
+              type="button"
+              className="rail-btn"
+              onClick={() => v?.heroSkill()}
+              title={`${hud.hero.skillName}：英雄周圍敵人各受 150 真實傷害（R）`}
+              aria-label={hud.hero.skillName}
+              disabled={hud.hero.dead}
+            >
+              <Sword className="h-5 w-5 text-[#fff1a8]" />
+              {hud.hero.skillCd > 0 && <span className="rail-cd" style={{ height: `${hud.hero.skillRatio * 100}%` }} />}
+              {hud.hero.skillCd > 0 && <span className="rail-cd-num">{hud.hero.skillCd}</span>}
+              <span className="rail-key">R</span>
+            </button>
+            {SPELL_ORDER.map((id) => {
+              const sp = hud.spells.find((x) => x.id === id)!;
+              const Icon = SPELL_ICON[id];
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`rail-btn ${sp.armed ? "rail-on" : ""}`}
+                  style={{ ["--tc" as string]: sp.color }}
+                  onClick={() => v?.spell(id)}
+                  title={`${sp.name}：${sp.desc}（${sp.key}）`}
+                  aria-label={sp.name}
+                >
+                  <Icon className="h-5 w-5" style={{ color: sp.color }} />
+                  {sp.cdLeft > 0 && <span className="rail-cd" style={{ height: `${sp.ratio * 100}%` }} />}
+                  {sp.cdLeft > 0 && <span className="rail-cd-num">{sp.cdLeft}</span>}
+                  <span className="rail-key">{sp.key}</span>
+                </button>
+              );
+            })}
+          </div>
+
           {/* 下方：叫波、蓋塔、塔資訊 */}
           <div className="hud-bottom pointer-events-none">
             <div className="pointer-events-auto">
               <WaveButton hud={hud} onCall={() => v?.callNextWave()} />
             </div>
 
-            <div className="build-dock pointer-events-auto">
-              {hud.selectedCell && <div className="dock-hint">選好空地了，點一種塔就蓋在那裡</div>}
-              {hud.buildKind && !hud.selectedCell && <div className="dock-hint">點地圖上的空地蓋「{TOWERS[hud.buildKind].name}」，再點一次卡片取消</div>}
-              {TOWER_ORDER.map((kind) => {
-                const def = TOWERS[kind];
-                const Icon = TOWER_ICON[kind];
-                const cost = def.levels[0].cost;
-                const poor = hud.gold < cost;
-                return (
-                  <button
-                    key={kind}
-                    type="button"
-                    className={`tower-card ${hud.buildKind === kind ? "tower-card-on" : ""} ${poor ? "tower-card-poor" : ""}`}
-                    style={{ ["--tc" as string]: def.color }}
-                    onClick={() => v?.setBuildKind(kind)}
-                    title={`${def.name}（${def.role}）快捷鍵 ${def.hotkey}`}
-                  >
-                    <Icon className="h-5 w-5" style={{ color: def.color }} />
-                    <span className="text-sm font-bold">{def.name}</span>
-                    <span className="flex items-center gap-0.5 text-xs text-[#ffd66b]"><Coins className="h-3 w-3" />{cost}</span>
-                    <span className="hotkey">{def.hotkey}</span>
-                  </button>
-                );
-              })}
+            <div className="dock-wrap pointer-events-auto">
+              <ModeHint hud={hud} onCancel={() => v?.cancel()} />
+              <div className="build-dock">
+                {TOWER_ORDER.map((kind) => {
+                  const def = TOWERS[kind];
+                  const Icon = TOWER_ICON[kind];
+                  const cost = def.levels[0].cost;
+                  const poor = hud.gold < cost;
+                  return (
+                    <button
+                      key={kind}
+                      type="button"
+                      className={`tower-card ${hud.buildKind === kind ? "tower-card-on" : ""} ${poor ? "tower-card-poor" : ""}`}
+                      style={{ ["--tc" as string]: def.color }}
+                      onClick={() => v?.setBuildKind(kind)}
+                      title={`${def.name}：${def.role}（${def.hotkey}）`}
+                    >
+                      <Icon className="h-5 w-5" style={{ color: def.color }} />
+                      <span className="tc-name">{def.name}</span>
+                      <span className="flex items-center gap-0.5 text-xs text-[#ffd66b]"><Coins className="h-3 w-3" />{cost}</span>
+                      <span className="hotkey">{def.hotkey}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {sel ? (
@@ -204,25 +280,50 @@ export function BattleScreen({ level, settings, onSettings, onExit, onRetry, onP
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="text-sm font-bold" style={{ color: TOWERS[sel.kind].color }}>{sel.name}</div>
-                    <div className="text-xs opacity-75">{TOWERS[sel.kind].name} · 第 {sel.level} 級 · 擊倒 {sel.kills}</div>
+                    <div className="text-xs opacity-75">{sel.typeName} · 第 {sel.level} 級 · 擊倒 {sel.kills}</div>
                   </div>
                   <button type="button" className="icon-x" onClick={() => v?.deselect()} aria-label="關閉"><X className="h-4 w-4" /></button>
                 </div>
-                <div className="mt-1 grid grid-cols-3 gap-1 text-center text-xs">
-                  <div><div className="opacity-60">傷害</div><div className="font-bold">{sel.damage}</div></div>
-                  <div><div className="opacity-60">射程</div><div className="font-bold">{sel.range}</div></div>
-                  <div><div className="opacity-60">間隔</div><div className="font-bold">{sel.fireRate}s</div></div>
+                <div className="tp-lines">
+                  {sel.lines.map((l) => <div key={l}>{l}</div>)}
+                  {sel.special && <div className="text-[#ffe066]">★ {sel.special}</div>}
                 </div>
-                <div className="mt-2 flex gap-1.5">
-                  <button type="button" className="btn-gold flex-1" disabled={sel.upgradeCost === null || hud.gold < (sel.upgradeCost ?? 0)} onClick={() => v?.upgradeSelected()} title="升級（U）">
+                {sel.upgrades.length === 1 && (
+                  <button type="button" className="btn-gold mt-1.5 w-full" disabled={!sel.upgrades[0].affordable} onClick={() => v?.upgradeSelected(0)} title="升級（U）">
                     <ArrowUpCircle className="h-4 w-4" />
-                    {sel.upgradeCost === null ? "已是最高級" : `升級 ${sel.upgradeCost}`}
+                    升級成「{sel.upgrades[0].name}」 {sel.upgrades[0].cost}
                   </button>
-                  <button type="button" className="btn-dark" onClick={() => v?.sellSelected()} title="賣掉（X）">
+                )}
+                {sel.upgrades.length === 2 && (
+                  <div className="mt-1.5 flex flex-col gap-1">
+                    <div className="text-[11px] opacity-70">第 4 級二選一：</div>
+                    {sel.upgrades.map((u, i) => (
+                      <button key={u.name} type="button" className="branch-btn" disabled={!u.affordable} onClick={() => v?.upgradeSelected(i as 0 | 1)} title={i === 0 ? "快捷鍵 U" : "快捷鍵 I"}>
+                        <span className="flex items-center justify-between gap-2">
+                          <b>{u.name}</b>
+                          <span className="flex items-center gap-0.5 text-[#ffd66b]"><Coins className="h-3 w-3" />{u.cost}</span>
+                        </span>
+                        <span className="block text-[11px] opacity-80">{u.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {sel.maxed && <div className="mt-1 text-[11px] opacity-70">已經是最高級了</div>}
+                <div className="mt-1.5 flex gap-1.5">
+                  {sel.canMerge && (
+                    <button type="button" className={`btn-dark flex-1 ${hud.mode === "merge" ? "btn-on" : ""}`} disabled={sel.mergeCount === 0} onClick={() => v?.startMerge()} title="跟另一座同種同級的塔合成高一級（M）">
+                      <Merge className="h-4 w-4" />合體{sel.mergeCount > 0 ? `（${sel.mergeCount}）` : ""}
+                    </button>
+                  )}
+                  {sel.isBarracks && (
+                    <button type="button" className={`btn-dark flex-1 ${hud.mode === "rally" ? "btn-on" : ""}`} onClick={() => v?.startRally()} title="改士兵守的位置（F）">
+                      <Flag className="h-4 w-4" />集合點
+                    </button>
+                  )}
+                  <button type="button" className="btn-dark flex-1" onClick={() => v?.sellSelected()} title="賣掉（X）">
                     賣 +{sel.sellValue}
                   </button>
                 </div>
-                {sel.nextName && <div className="mt-1 text-[11px] opacity-70">下一級：{sel.nextName}</div>}
               </div>
             ) : (
               <div className="tower-panel-spacer" />
@@ -236,13 +337,16 @@ export function BattleScreen({ level, settings, onSettings, onExit, onRetry, onP
           <div className="panel modal-card" onClick={(e) => e.stopPropagation()}>
             <h2 className="mb-2 text-lg font-bold text-[#ffe9a8]">怎麼玩</h2>
             <ul className="help-list">
-              <li><b>蓋塔：</b>點路旁的空地，再點下面的塔；或先點塔卡片，再點空地。</li>
-              <li><b>升級、賣掉：</b>點已經蓋好的塔。</li>
-              <li><b>三種塔：</b>箭塔快、能打飛行；法師塔不怕盔甲；砲塔炸一群，但打不到飛行。</li>
+              <li><b>蓋塔：</b>點路旁的空地，再點下面的塔；或先點塔卡片，再點空地。兵營要蓋在路旁。</li>
+              <li><b>七種塔：</b>箭塔快、能打飛行；法師塔不怕盔甲；砲塔炸一群；兵營派士兵擋路；冰霜狐靈讓周圍敵人變慢；七爺八爺神將近身重擊並暈眩；八卦錢陣每 6 秒產金幣。</li>
+              <li><b>升級：</b>點蓋好的塔。第 3 級再升時，從兩條分支選一條。</li>
+              <li><b>合體：</b>兩座同種、同等級的塔，按「合體」再點另一座，免費合成高一級（最高合到第 3 級）。</li>
+              <li><b>英雄：</b>點英雄（或左邊的盾牌、H 鍵），再點地圖，他就走過去守那裡；劍的按鈕（R）放「聖光橫斬」。</li>
+              <li><b>法術：</b>左邊五個按鈕。援軍和火雨要再點地圖選位置；冰凍、修城門、天雷按了就放。</li>
               <li><b>出兵：</b>準備好按「開始第 1 波」；倒數中提早出兵有獎金。</li>
-              <li><b>鏡頭（電腦）：</b>左鍵拖曳旋轉、右鍵拖曳移動、滾輪縮放；右上角也有左轉、右轉、回到全景的按鈕，或按 Q／E 轉。</li>
+              <li><b>鏡頭（電腦）：</b>左鍵拖曳旋轉、右鍵拖曳移動、滾輪縮放；右上角有左轉、右轉、回到全景的按鈕，或按 Q／E。</li>
               <li><b>鏡頭（手機）：</b>一指拖曳移動、兩指縮放和旋轉。</li>
-              <li><b>快捷鍵：</b>1／2／3 選塔、U 升級、X 賣掉、Q／E 轉鏡頭、空白鍵出兵、P 暫停、Esc 取消。</li>
+              <li><b>快捷鍵：</b>1～7 選塔、U／I 升級（分支）、M 合體、F 集合點、X 賣掉、H 英雄、R 技能、Z／C／V／B／N 法術、空白鍵出兵、P 暫停、Esc 取消。</li>
             </ul>
             <button type="button" className="btn-gold mt-3 w-full" onClick={closeHelp}>知道了</button>
           </div>
@@ -263,7 +367,7 @@ export function BattleScreen({ level, settings, onSettings, onExit, onRetry, onP
                 <p className="text-sm">城門還剩 {result.lives}／{level.lives}。剩 18 以上三星、10 以上兩星。</p>
               </>
             ) : (
-              <p className="my-3 text-sm">撐到第 {hud?.wave ?? 0} 波。試試在轉角多蓋塔、早點升級法師塔對付黑鐵騎士。</p>
+              <p className="my-3 text-sm">撐到第 {hud?.wave ?? 0} 波。試試在轉角蓋兵營擋路、早點升級法師塔對付黑鐵騎士，危急時用火雨和天雷。</p>
             )}
             <div className="mt-4 flex gap-2">
               <button type="button" className="btn-gold flex-1" onClick={onRetry}><RotateCcw className="h-4 w-4" />再玩一次</button>
@@ -309,4 +413,28 @@ function WaveButton({ hud, onCall }: { hud: HudSnapshot; onCall: () => void }) {
     );
   }
   return <div className="wave-btn-spacer" />;
+}
+
+function ModeHint({ hud, onCancel }: { hud: HudSnapshot; onCancel: () => void }) {
+  let text = "";
+  if (hud.mode === "spell") {
+    const sp = hud.spells.find((x) => x.armed);
+    if (sp) text = sp.id === "reinforce" ? "點路上的位置放下援軍" : `點地圖選「${sp.name}」的位置`;
+  } else if (hud.mode === "hero") text = "點地圖，英雄會走過去守那裡";
+  else if (hud.mode === "rally") text = "點兵營範圍內的路，改士兵守的位置";
+  else if (hud.mode === "merge") text = "點發亮的那座塔，兩座合成一座";
+  else if (hud.selectedCell) text = "選好空地了，點一種塔就蓋在那裡";
+  else if (hud.buildKind) text = `點地圖上的空地蓋「${TOWERS[hud.buildKind].name}」，再點一次卡片取消`;
+  if (!text) return null;
+  const cancelable = hud.mode === "spell" || hud.mode === "hero" || hud.mode === "rally" || hud.mode === "merge";
+  return (
+    <div className="dock-hint">
+      <span>{text}</span>
+      {cancelable && (
+        <button type="button" className="hint-x" onClick={onCancel} aria-label="取消">
+          <X className="h-3.5 w-3.5" />
+        </button>
+      )}
+    </div>
+  );
 }

@@ -3,24 +3,67 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { gamePause } from "../../pauseControl";
 import { sound } from "../../audio/kingdomSound";
-import { Battle, TILE, type BattleEvent, type Enemy, type Projectile, type Tower } from "../core/battle";
+import { Battle, TILE, type BattleEvent, type BurnZone, type Defender, type Enemy, type Projectile, type Tower, type Vec2 } from "../core/battle";
 import type { LevelDef } from "../data/levels";
+import { HERO, SPELLS, SPELL_ORDER, type SpellId } from "../data/spells";
 import { TOWERS, type TowerKind } from "../data/towers";
-import { buildCamp, buildCastleGate, buildEnemy, buildRock, buildSpawnGate, buildTower, buildTree, mat, type EnemyVisual, type TowerVisual } from "./models";
+import { buildCamp, buildCastleGate, buildEnemy, buildRock, buildSpawnGate, buildTower, buildTree, hpBar, mat, type EnemyVisual, type TowerVisual } from "./models";
+import { Character, HERO_LOOK, MILITIA_LOOK, charactersReady, loadCharacters, soldierLook } from "./characters";
+
+export interface UpgradeOption {
+  branch: 0 | 1 | null;
+  name: string;
+  cost: number;
+  desc: string;
+  affordable: boolean;
+}
 
 export interface SelectedTowerInfo {
   id: number;
   kind: TowerKind;
   level: number;
+  branch: 0 | 1 | null;
   name: string;
-  damage: string;
-  range: number;
-  fireRate: number;
-  upgradeCost: number | null;
-  nextName: string | null;
+  typeName: string;
+  /** 數值說明，一行一條 */
+  lines: string[];
+  special: string | null;
+  upgrades: UpgradeOption[];
+  maxed: boolean;
+  /** 場上有幾座可以跟它合體 */
+  mergeCount: number;
+  canMerge: boolean;
   sellValue: number;
   kills: number;
+  isBarracks: boolean;
 }
+
+export interface SpellHud {
+  id: SpellId;
+  name: string;
+  key: string;
+  color: string;
+  desc: string;
+  cdLeft: number;
+  /** 冷卻還剩幾成（0 = 可以用） */
+  ratio: number;
+  targeted: boolean;
+  armed: boolean;
+}
+
+export interface HeroHud {
+  name: string;
+  hp: number;
+  maxHp: number;
+  dead: boolean;
+  respawn: number;
+  skillName: string;
+  skillCd: number;
+  skillRatio: number;
+  selected: boolean;
+}
+
+export type InputMode = "build" | "spell" | "hero" | "rally" | "merge" | null;
 
 export interface HudSnapshot {
   gold: number;
@@ -36,6 +79,9 @@ export interface HudSnapshot {
   selectedTower: SelectedTowerInfo | null;
   speed: 1 | 2 | 3;
   kills: number;
+  mode: InputMode;
+  spells: SpellHud[];
+  hero: HeroHud;
 }
 
 export interface ViewCallbacks {
@@ -46,12 +92,13 @@ export interface ViewCallbacks {
 }
 
 interface Vfx {
-  kind: "ring" | "spark" | "pillar" | "flash";
+  kind: "ring" | "spark" | "pillar" | "flash" | "bolt" | "mark";
   mesh: THREE.Mesh;
   vel?: THREE.Vector3;
   age: number;
   life: number;
   grow?: number;
+  base?: number;
 }
 
 interface TowerEntry {
@@ -60,6 +107,7 @@ interface TowerEntry {
   level: number;
   bounce: number;
   recoil: number;
+  pulse: number;
 }
 
 interface EnemyEntry {
@@ -67,6 +115,22 @@ interface EnemyEntry {
   vis: EnemyVisual;
   phase: number;
   heading: number;
+}
+
+interface DefEntry {
+  def: Defender;
+  group: THREE.Group;
+  char: Character;
+  lookKey: string;
+  hpBar: THREE.Group;
+  hpFill: THREE.Mesh;
+  heading: number;
+  lastSwing: number;
+  wasMoving: boolean;
+  dead: boolean;
+  /** 倒下後幾秒藏起來 */
+  fade: number;
+  halo: THREE.Mesh | null;
 }
 
 function detectSoftwareWebGL(): boolean {
@@ -94,6 +158,8 @@ function disposeObject(obj: THREE.Object3D, sharedOk = true): void {
   });
 }
 
+/** 人物放大一點，跟敵人（1.35 倍）比例一致 */
+const CHAR_SCALE = 1.3;
 const _v = new THREE.Vector3();
 const _plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.2);
 const _hit = new THREE.Vector3();
@@ -116,12 +182,17 @@ export class BattleView {
   private towerViews = new Map<number, TowerEntry>();
   private enemyViews = new Map<number, EnemyEntry>();
   private projViews = new Map<number, THREE.Object3D>();
+  private defViews = new Map<number, DefEntry>();
+  private burnViews = new Map<number, THREE.Mesh>();
+  private meteorViews = new Map<object, THREE.Mesh>();
   private vfx: Vfx[] = [];
 
   private cursor: THREE.Mesh;
   private selectMarker: THREE.Mesh;
   private rangeRing: THREE.Mesh;
   private rangeDisc: THREE.Mesh;
+  private rallyFlag: THREE.Group;
+  private mergeMarks: THREE.Mesh[] = [];
   private castle: THREE.Group | null = null;
   private leafGeo = new THREE.BufferGeometry();
   private leafMeta: Array<{ vy: number; phase: number }> = [];
@@ -131,8 +202,13 @@ export class BattleView {
   private orbGeo = new THREE.IcosahedronGeometry(0.22, 1);
   private shellGeo = new THREE.SphereGeometry(0.26, 10, 8);
   private ringGeo = new THREE.RingGeometry(0.4, 0.72, 32);
+  private markGeo = new THREE.RingGeometry(0.9, 1, 48);
+  private meteorGeo = new THREE.IcosahedronGeometry(0.55, 1);
+  private burnGeo = new THREE.CircleGeometry(1, 32);
 
   private buildKind: TowerKind | null = null;
+  private mode: InputMode = null;
+  private armedSpell: SpellId | null = null;
   private selectedCell: { c: number; r: number } | null = null;
   private selectedTowerId: number | null = null;
   private speed: 1 | 2 | 3 = 1;
@@ -143,6 +219,7 @@ export class BattleView {
   private baseDistance = 40;
   private portrait = false;
   private rotateLeft = 0;
+  private lastIncomeSound = 0;
   private floatLayer: HTMLDivElement;
   private floatPool: HTMLDivElement[] = [];
   private floats: Array<{ el: HTMLDivElement; pos: THREE.Vector3; age: number; life: number }> = [];
@@ -214,11 +291,27 @@ export class BattleView {
     this.rangeDisc.rotation.x = -Math.PI / 2;
     this.rangeDisc.visible = false;
     this.scene.add(this.rangeDisc);
+    // 兵營集合點的小旗
+    this.rallyFlag = new THREE.Group();
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.3, 6), mat(0x5d3a20));
+    pole.position.y = 0.65;
+    const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.36, 0.55), new THREE.MeshBasicMaterial({ color: 0xffd34d }));
+    cloth.position.set(0, 1.1, 0.28);
+    this.rallyFlag.add(pole, cloth);
+    this.rallyFlag.visible = false;
+    this.scene.add(this.rallyFlag);
 
     this.setupLights();
     this.setupBoard(level);
     this.setupLeaves();
     this.frameCamera(true);
+    this.addDefenderView(this.battle.hero);
+
+    // 人物模型載好後，把方塊人換成正式模型
+    loadCharacters().then(() => {
+      if (this.disposed || !charactersReady()) return;
+      for (const entry of this.defViews.values()) this.swapCharacter(entry, true);
+    });
 
     dom.addEventListener("pointerdown", this.onDown);
     dom.addEventListener("pointermove", this.onMove);
@@ -476,11 +569,16 @@ export class BattleView {
 
   /* ------------------------------ 操作 ------------------------------ */
 
-  private pickCell(e: PointerEvent): { c: number; r: number } | null {
+  private ray(e: PointerEvent): THREE.Raycaster {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc, this.camera);
+    return ray;
+  }
+
+  private pickCell(e: PointerEvent): { c: number; r: number } | null {
+    const ray = this.ray(e);
     // 先看有沒有點到塔的模型（塔比格子高，從斜角點比較準）
     let best: { id: number; d: number } | null = null;
     for (const [id, entry] of this.towerViews) {
@@ -495,6 +593,22 @@ export class BattleView {
     return this.battle.cellAt(_hit.x, _hit.z);
   }
 
+  private groundPoint(e: PointerEvent): Vec2 | null {
+    const ray = this.ray(e);
+    if (!ray.ray.intersectPlane(_plane, _hit)) return null;
+    return { x: _hit.x, z: _hit.z };
+  }
+
+  /** 點到英雄了嗎？（英雄身邊 1.3 格內都算，手機比較好點） */
+  private pickHero(e: PointerEvent): boolean {
+    const h = this.battle.hero;
+    if (h.dead) return false;
+    const entry = this.defViews.get(h.id);
+    if (entry && this.ray(e).intersectObject(entry.group, true).length) return true;
+    const p = this.groundPoint(e);
+    return !!p && Math.hypot(p.x - h.x, p.z - h.z) < 1.3;
+  }
+
   private onDown = (e: PointerEvent): void => {
     sound.unlock();
     if (e.isPrimary) this.downPos = { x: e.clientX, y: e.clientY, id: e.pointerId };
@@ -502,6 +616,18 @@ export class BattleView {
 
   private onMove = (e: PointerEvent): void => {
     if (e.pointerType !== "mouse") return;
+    if (this.mode === "spell" || this.mode === "hero" || this.mode === "rally") {
+      const p = this.groundPoint(e);
+      if (!p) {
+        this.cursor.visible = false;
+        return;
+      }
+      this.cursor.position.set(p.x, 0.3, p.z);
+      (this.cursor.material as THREE.MeshBasicMaterial).color.set(this.mode === "spell" ? 0xff9a4d : 0x7dd8ff);
+      this.cursor.visible = true;
+      if (this.mode === "spell" && this.armedSpell === "meteor") this.showRange(p.x, p.z, 2.6, 0xff7a3d);
+      return;
+    }
     const cell = this.pickCell(e);
     if (!cell) {
       this.cursor.visible = false;
@@ -528,7 +654,70 @@ export class BattleView {
     if (Math.hypot(e.clientX - this.downPos.x, e.clientY - this.downPos.y) > 8) return;
     if (e.button === 2) return;
     if (this.battle.phase === "won" || this.battle.phase === "lost") return;
+
+    // 放法術、指揮英雄、改集合點：點的是地面上的位置
+    if (this.mode === "spell" && this.armedSpell) {
+      const p = this.groundPoint(e);
+      if (p && this.battle.castSpell(this.armedSpell, p.x, p.z)) this.setMode(null);
+      this.flushEvents();
+      this.after();
+      return;
+    }
+    if (this.mode === "hero") {
+      if (this.pickHero(e)) {
+        this.setMode(null);
+        this.after();
+        return;
+      }
+      const p = this.groundPoint(e);
+      if (p && this.battle.commandHero(p.x, p.z)) {
+        this.mark(p.x, p.z, 0x7dd8ff, 0.7, 0.8);
+        sound.soldierReady();
+      }
+      this.setMode(null);
+      this.flushEvents();
+      this.after();
+      return;
+    }
+    if (this.mode === "rally") {
+      const t = this.selectedTower();
+      const p = this.groundPoint(e);
+      if (t && p && this.battle.setRally(t, p.x, p.z)) {
+        this.mark(t.rally!.x, t.rally!.z, 0xffd34d, 0.7, 0.8);
+        sound.soldierReady();
+        this.setMode(null);
+      }
+      this.flushEvents();
+      this.after();
+      return;
+    }
+
     const cell = this.pickCell(e);
+    if (this.mode === "merge") {
+      const src = this.selectedTower();
+      const target = cell ? this.battle.towerAt(cell.c, cell.r) : undefined;
+      if (src && target && target !== src) {
+        if (this.battle.merge(src, target)) {
+          this.selectedTowerId = target.id;
+        } else {
+          this.cb.onToast("要點一座同種類、同等級的塔才能合體。", true);
+        }
+      }
+      this.setMode(null);
+      this.flushEvents();
+      this.after();
+      return;
+    }
+
+    if (this.pickHero(e) && !(cell && this.battle.towerAt(cell.c, cell.r))) {
+      this.selectedTowerId = null;
+      this.selectedCell = null;
+      this.buildKind = null;
+      this.setMode("hero");
+      sound.soldierReady();
+      this.after();
+      return;
+    }
     if (!cell) {
       this.deselect();
       return;
@@ -536,6 +725,7 @@ export class BattleView {
     const tower = this.battle.towerAt(cell.c, cell.r);
     if (tower) {
       this.buildKind = null;
+      this.mode = null;
       this.selectedCell = null;
       this.selectedTowerId = this.selectedTowerId === tower.id ? null : tower.id;
       sound.hit();
@@ -549,10 +739,16 @@ export class BattleView {
       }
     } else {
       this.deselect();
+      return;
     }
+    this.flushEvents();
+    this.after();
+  };
+
+  private after(): void {
     this.refreshSelection();
     this.emitHud(true);
-  };
+  }
 
   private onContext = (e: MouseEvent): void => e.preventDefault();
 
@@ -582,8 +778,22 @@ export class BattleView {
       this.selectedCell = null;
       this.selectedTowerId = t.id;
       // 錢還夠就保持蓋塔模式，方便連續蓋
-      if (this.battle.gold < TOWERS[kind].levels[0].cost) this.buildKind = null;
+      if (this.battle.gold < TOWERS[kind].levels[0].cost) {
+        this.buildKind = null;
+        this.mode = null;
+      }
     }
+  }
+
+  private selectedTower(): Tower | undefined {
+    return this.battle.towers.find((x) => x.id === this.selectedTowerId);
+  }
+
+  private setMode(mode: InputMode, spell: SpellId | null = null): void {
+    this.mode = mode;
+    this.armedSpell = mode === "spell" ? spell : null;
+    if (mode !== "build") this.buildKind = null;
+    if (mode === null) this.cursor.visible = false;
   }
 
   /* ------------------------------ 給介面用的指令 ------------------------------ */
@@ -592,40 +802,124 @@ export class BattleView {
     sound.unlock();
     if (kind && this.selectedCell) {
       this.tryBuild(kind, this.selectedCell.c, this.selectedCell.r);
-      this.refreshSelection();
-      this.emitHud(true);
       this.flushEvents();
+      this.after();
       return;
     }
-    this.buildKind = this.buildKind === kind ? null : kind;
+    const next = this.buildKind === kind ? null : kind;
+    this.setMode(next ? "build" : null);
+    this.buildKind = next;
     if (this.buildKind) this.selectedTowerId = null;
-    this.refreshSelection();
-    this.emitHud(true);
+    this.after();
   }
 
-  upgradeSelected(): void {
-    const t = this.battle.towers.find((x) => x.id === this.selectedTowerId);
-    if (t) this.battle.upgrade(t);
+  /** 升級；第 3 級要指定分支 */
+  upgradeSelected(branch: 0 | 1 = 0): void {
+    const t = this.selectedTower();
+    if (t) this.battle.upgrade(t, branch);
     this.flushEvents();
-    this.refreshSelection();
-    this.emitHud(true);
+    this.after();
   }
 
   sellSelected(): void {
-    const t = this.battle.towers.find((x) => x.id === this.selectedTowerId);
+    const t = this.selectedTower();
     if (t) this.battle.sell(t);
     this.selectedTowerId = null;
+    this.setMode(null);
     this.flushEvents();
-    this.refreshSelection();
+    this.after();
+  }
+
+  /** 按下「合體」：接著點另一座同種同級的塔 */
+  startMerge(): void {
+    const t = this.selectedTower();
+    if (!t) return;
+    if (this.mode === "merge") {
+      this.setMode(null);
+    } else if (this.battle.mergeTargets(t).length) {
+      this.setMode("merge");
+      this.cb.onToast("點另一座同種類、同等級的塔，兩座合成一座高一級的塔（不用花錢）。");
+    } else {
+      this.cb.onToast("場上沒有同種類、同等級的塔可以合體。", true);
+    }
+    this.after();
+  }
+
+  /** 按下「集合點」：接著點兵營範圍內的路 */
+  startRally(): void {
+    const t = this.selectedTower();
+    if (!t || t.kind !== "barracks") return;
+    this.setMode(this.mode === "rally" ? null : "rally");
+    if (this.mode === "rally") this.cb.onToast("點兵營範圍內的路，士兵會移到那裡守。");
+    this.after();
+  }
+
+  /** 選英雄（接著點地面就走過去）；再按一次取消 */
+  selectHero(): void {
+    sound.unlock();
+    if (this.battle.hero.dead) {
+      this.cb.onToast(`${HERO.name}倒下了，${Math.ceil(this.battle.hero.respawnIn)} 秒後回來。`, true);
+      return;
+    }
+    this.selectedTowerId = null;
+    this.selectedCell = null;
+    this.setMode(this.mode === "hero" ? null : "hero");
+    this.after();
+  }
+
+  heroSkill(): void {
+    sound.unlock();
+    const b = this.battle;
+    if (b.phase !== "running") this.cb.onToast("開戰後才能用英雄技能。", true);
+    else if (b.hero.dead) this.cb.onToast("英雄倒下了，還不能用技能。", true);
+    else if (b.heroSkillCd > 0) this.cb.onToast(`${HERO.skillName}還要 ${Math.ceil(b.heroSkillCd)} 秒。`, true);
+    else b.castHeroSkill();
+    this.flushEvents();
     this.emitHud(true);
+  }
+
+  /** 法術按鈕：要選位置的先進入瞄準，其他直接放 */
+  spell(id: SpellId): void {
+    sound.unlock();
+    const b = this.battle;
+    if (b.phase !== "running") {
+      this.cb.onToast("開戰後才能用法術。", true);
+      return;
+    }
+    if (b.spellCd[id] > 0) {
+      this.cb.onToast(`${SPELLS[id].name}還要 ${Math.ceil(b.spellCd[id])} 秒。`, true);
+      return;
+    }
+    if (SPELLS[id].targeted) {
+      if (this.mode === "spell" && this.armedSpell === id) this.setMode(null);
+      else {
+        this.selectedTowerId = null;
+        this.selectedCell = null;
+        this.setMode("spell", id);
+        this.cb.onToast(id === "reinforce" ? "點路上的位置放下援軍。" : "點地圖上的位置降下火雨。");
+      }
+      this.after();
+      return;
+    }
+    b.castSpell(id);
+    this.flushEvents();
+    this.emitHud(true);
+  }
+
+  /** 取消目前的瞄準或選取（Esc） */
+  cancel(): void {
+    if (this.mode && this.mode !== "build") {
+      this.setMode(null);
+      this.after();
+    } else this.deselect();
   }
 
   deselect(): void {
     this.buildKind = null;
+    this.setMode(null);
     this.selectedCell = null;
     this.selectedTowerId = null;
-    this.refreshSelection();
-    this.emitHud(true);
+    this.after();
   }
 
   callNextWave(): void {
@@ -646,13 +940,33 @@ export class BattleView {
 
   private refreshSelection(): void {
     this.selectMarker.visible = false;
+    this.rallyFlag.visible = false;
     this.hideRange();
-    const t = this.battle.towers.find((x) => x.id === this.selectedTowerId);
+    this.mergeMarks.forEach((m) => (m.visible = false));
+    const t = this.selectedTower();
     if (t) {
-      const lv = TOWERS[t.kind].levels[t.level - 1];
+      const lv = this.battle.stats(t);
       this.selectMarker.position.set(t.x, 0.3, t.z);
       this.selectMarker.visible = true;
       this.showRange(t.x, t.z, lv.range, TOWERS[t.kind].colorHex);
+      if (t.rally) {
+        this.rallyFlag.position.set(t.rally.x, 0.2, t.rally.z);
+        this.rallyFlag.visible = true;
+      }
+      if (this.mode === "merge") {
+        this.battle.mergeTargets(t).forEach((o, i) => {
+          let m = this.mergeMarks[i];
+          if (!m) {
+            m = new THREE.Mesh(this.markGeo, new THREE.MeshBasicMaterial({ color: 0x7dffb0, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
+            m.rotation.x = -Math.PI / 2;
+            this.scene.add(m);
+            this.mergeMarks.push(m);
+          }
+          m.position.set(o.x, 0.35, o.z);
+          m.scale.setScalar(1.2);
+          m.visible = true;
+        });
+      }
     } else if (this.selectedCell) {
       const p = this.battle.cellCenter(this.selectedCell.c, this.selectedCell.r);
       this.selectMarker.position.set(p.x, 0.3, p.z);
@@ -678,30 +992,59 @@ export class BattleView {
 
   /* ------------------------------ 介面資料 ------------------------------ */
 
+  private towerInfo(t: Tower): SelectedTowerInfo {
+    const b = this.battle;
+    const def = TOWERS[t.kind];
+    const lv = b.stats(t);
+    const lines: string[] = [];
+    if (def.mode === "soldiers" && lv.soldiers) {
+      const s = lv.soldiers;
+      lines.push(`士兵 ×${s.count}　血量 ${s.hp}`, `攻擊 ${s.dmgMin}–${s.dmgMax}　減傷 ${Math.round(s.armor * 100)}%`, `倒下 ${s.respawn} 秒後補上`);
+    } else if (def.mode === "income") {
+      lines.push(`每 ${lv.fireRate} 秒 +${lv.income} 金幣`);
+      if (lv.dmgMax > 0) lines.push(`順便打範圍 ${lv.range} 內敵人 ${lv.dmgMin}–${lv.dmgMax}`);
+    } else {
+      lines.push(`傷害 ${lv.dmgMin}–${lv.dmgMax}${lv.splash ? `（範圍 ${lv.splash}）` : ""}`, `射程 ${lv.range}　每 ${lv.fireRate} 秒一次`);
+      if (lv.slow) lines.push(`減速 ${Math.round((1 - lv.slow.factor) * 100)}%，${lv.slow.dur} 秒`);
+      if (lv.stun && !lv.stunChance) lines.push(`暈眩 ${lv.stun} 秒`);
+    }
+    const upgrades: UpgradeOption[] = [];
+    if (t.level < 3) {
+      const next = def.levels[t.level];
+      upgrades.push({ branch: null, name: next.name, cost: next.cost, desc: next.desc, affordable: b.gold >= next.cost });
+    } else if (t.level === 3) {
+      def.branches.forEach((br, i) => upgrades.push({ branch: i as 0 | 1, name: br.name, cost: br.cost, desc: br.special ?? br.desc, affordable: b.gold >= br.cost }));
+    }
+    const mergeCount = b.mergeTargets(t).length;
+    return {
+      id: t.id,
+      kind: t.kind,
+      level: t.level,
+      branch: t.branch,
+      name: lv.name,
+      typeName: def.name,
+      lines,
+      special: lv.special ?? null,
+      upgrades,
+      maxed: t.level >= 4,
+      mergeCount,
+      canMerge: t.level < 3,
+      sellValue: b.sellValue(t),
+      kills: t.kills,
+      isBarracks: t.kind === "barracks",
+    };
+  }
+
   private emitHud(force = false): void {
     const b = this.battle;
     let sel: SelectedTowerInfo | null = null;
-    const t = b.towers.find((x) => x.id === this.selectedTowerId);
-    if (t) {
-      const def = TOWERS[t.kind];
-      const lv = def.levels[t.level - 1];
-      const up = b.upgradeCost(t);
-      sel = {
-        id: t.id,
-        kind: t.kind,
-        level: t.level,
-        name: lv.name,
-        damage: `${lv.dmgMin}–${lv.dmgMax}`,
-        range: lv.range,
-        fireRate: lv.fireRate,
-        upgradeCost: up,
-        nextName: up !== null ? def.levels[t.level].name : null,
-        sellValue: b.sellValue(t),
-        kills: t.kills,
-      };
-    } else if (this.selectedTowerId !== null) {
+    const t = this.selectedTower();
+    if (t) sel = this.towerInfo(t);
+    else if (this.selectedTowerId !== null) {
       this.selectedTowerId = null;
+      if (this.mode === "merge" || this.mode === "rally") this.mode = null;
     }
+    const h = b.hero;
     const hud: HudSnapshot = {
       gold: b.gold,
       lives: b.lives,
@@ -716,6 +1059,33 @@ export class BattleView {
       selectedTower: sel,
       speed: this.speed,
       kills: b.kills,
+      mode: this.mode,
+      spells: SPELL_ORDER.map((id) => {
+        const s = SPELLS[id];
+        const cd = b.spellCd[id];
+        return {
+          id,
+          name: s.name,
+          key: s.hotkey,
+          color: s.color,
+          desc: s.desc,
+          cdLeft: Math.ceil(cd),
+          ratio: Math.round((cd / s.cooldown) * 40) / 40,
+          targeted: s.targeted,
+          armed: this.mode === "spell" && this.armedSpell === id,
+        };
+      }),
+      hero: {
+        name: HERO.name,
+        hp: Math.ceil(h.hp),
+        maxHp: h.maxHp,
+        dead: h.dead,
+        respawn: Math.ceil(h.respawnIn),
+        skillName: HERO.skillName,
+        skillCd: Math.ceil(b.heroSkillCd),
+        skillRatio: Math.round((b.heroSkillCd / HERO.skillCooldown) * 40) / 40,
+        selected: this.mode === "hero",
+      },
     };
     const key = JSON.stringify(hud);
     if (!force && key === this.lastHudKey) return;
@@ -785,6 +1155,23 @@ export class BattleView {
     for (const ev of this.battle.drainEvents()) this.handleEvent(ev);
   }
 
+  private replaceTowerView(t: Tower): void {
+    const entry = this.towerViews.get(t.id);
+    if (entry) {
+      this.scene.remove(entry.vis.root);
+      disposeObject(entry.vis.root);
+    }
+    this.addTowerView(t);
+  }
+
+  private removeTowerView(id: number): void {
+    const entry = this.towerViews.get(id);
+    if (!entry) return;
+    this.scene.remove(entry.vis.root);
+    disposeObject(entry.vis.root);
+    this.towerViews.delete(id);
+  }
+
   private handleEvent(ev: BattleEvent): void {
     switch (ev.t) {
       case "build": {
@@ -795,24 +1182,24 @@ export class BattleView {
         break;
       }
       case "upgrade": {
-        const entry = this.towerViews.get(ev.tower.id);
-        if (entry) {
-          this.scene.remove(entry.vis.root);
-          disposeObject(entry.vis.root);
-        }
-        this.addTowerView(ev.tower);
+        this.replaceTowerView(ev.tower);
         sound.upgradeTower();
-        this.pillar(ev.tower.x, ev.tower.z, TOWERS[ev.tower.kind].colorHex);
-        this.cb.onToast(`升級成「${TOWERS[ev.tower.kind].levels[ev.tower.level - 1].name}」！`);
+        this.pillar(ev.tower.x, ev.tower.z, ev.tower.level >= 4 ? (ev.tower.branch === 1 ? 0x5df2c0 : 0xffd34d) : TOWERS[ev.tower.kind].colorHex);
+        this.cb.onToast(`升級成「${this.battle.stats(ev.tower).name}」！`);
+        break;
+      }
+      case "merge": {
+        const r = ev.removed;
+        this.removeTowerView(r.id);
+        this.replaceTowerView(ev.tower);
+        this.bolt([{ x: r.x, z: r.z }, { x: ev.tower.x, z: ev.tower.z }], 0x7dffb0, 1.4);
+        this.pillar(ev.tower.x, ev.tower.z, 0x7dffb0);
+        sound.upgradeTower();
+        this.cb.onToast(`合體成功，變成「${this.battle.stats(ev.tower).name}」！`);
         break;
       }
       case "sell": {
-        const entry = this.towerViews.get(ev.tower.id);
-        if (entry) {
-          this.scene.remove(entry.vis.root);
-          disposeObject(entry.vis.root);
-          this.towerViews.delete(ev.tower.id);
-        }
+        this.removeTowerView(ev.tower.id);
         sound.coin();
         this.burst(ev.tower.x, 0.8, ev.tower.z, 0xffd34d, 16, 2.5, 4);
         this.floatText(ev.tower.x, 1.6, ev.tower.z, `+${ev.refund}`, "gold");
@@ -827,7 +1214,7 @@ export class BattleView {
         this.burst(ev.enemy.x, y, ev.enemy.z, 0xfff1b0, 10, 3, 3);
         this.floatText(ev.enemy.x, y + 1.2, ev.enemy.z, `+${ev.reward}`, "gold");
         this.removeEnemyView(ev.enemy.id);
-        sound.enemyDeath(ev.enemy.kind === "troll");
+        sound.enemyDeath(!!ev.enemy.def.big);
         break;
       }
       case "leak": {
@@ -849,12 +1236,54 @@ export class BattleView {
       case "hit": {
         if (ev.proj.kind === "shell") {
           sound.bomb();
-          this.ring(ev.x, ev.z, ev.proj.splash, 0xffa040, 0.45);
+          const fire = !!ev.proj.stats.burn;
+          this.ring(ev.x, ev.z, ev.proj.stats.splash, fire ? 0xff5a1f : ev.proj.stats.stun ? 0xffe066 : 0xffa040, 0.45);
           this.burst(ev.x, 0.4, ev.z, 0xff8a2b, 18, 4.5, 4);
           this.burst(ev.x, 0.4, ev.z, 0x5a4a3a, 10, 2.5, 2.5);
-          this.shake = Math.max(this.shake, 0.08);
+          this.shake = Math.max(this.shake, ev.proj.stats.stun ? 0.14 : 0.08);
         } else if (ev.proj.kind === "orb") {
-          this.burst(ev.x, 1.0, ev.z, 0xc39bff, 8, 2.5, 2);
+          if (ev.proj.stats.splash) {
+            this.ring(ev.x, ev.z, ev.proj.stats.splash, 0xc39bff, 0.4);
+            this.burst(ev.x, 0.6, ev.z, 0xe2ccff, 14, 3.5, 3);
+          } else this.burst(ev.x, 1.0, ev.z, 0xc39bff, 8, 2.5, 2);
+        } else if (ev.proj.stats.poison) {
+          this.burst(ev.x, 1.0, ev.z, 0x7ddf4a, 5, 1.5, 1.5);
+        }
+        break;
+      }
+      case "chain":
+        this.bolt(ev.points, 0xa8d8ff, 1.1);
+        sound.magic();
+        break;
+      case "pulse": {
+        const t = ev.tower;
+        const lv = this.battle.stats(t);
+        const color = t.kind === "frost" ? 0x9fe8ff : t.kind === "general" ? 0xff5a4a : 0xffd34d;
+        this.ring(t.x, t.z, lv.range, color, t.kind === "frost" ? 0.6 : 0.4);
+        const entry = this.towerViews.get(t.id);
+        if (entry) entry.pulse = 0.35;
+        if (t.kind === "frost") {
+          this.burst(t.x, 1.4, t.z, 0xdff8ff, 12, 4, 1.5);
+          sound.magic();
+        } else if (t.kind === "general") {
+          this.burst(t.x, 1.0, t.z, 0xff8a5a, 10, 3.5, 2);
+          sound.sword();
+        } else {
+          for (const e of this.battle.enemies) {
+            if (e.dead || e.leaked) continue;
+            if ((e.x - t.x) ** 2 + (e.z - t.z) ** 2 <= lv.range * lv.range) this.bolt([{ x: e.x, z: e.z, y: 9 } as Vec2, { x: e.x, z: e.z }], 0xffe680, 0.6);
+          }
+          sound.meteor();
+        }
+        break;
+      }
+      case "income": {
+        const t = ev.tower;
+        this.floatText(t.x, 2.4, t.z, `+${ev.gold}`, "gold");
+        this.burst(t.x, 1.6, t.z, 0xffd34d, 8, 1.6, 4);
+        if (this.elapsed - this.lastIncomeSound > 1.2) {
+          this.lastIncomeSound = this.elapsed;
+          sound.coin();
         }
         break;
       }
@@ -864,6 +1293,74 @@ export class BattleView {
         this.floatText(ev.enemy.x, y, ev.enemy.z, String(ev.amount), ev.dmgType);
         break;
       }
+      case "defSpawn": {
+        const entry = this.defViews.get(ev.def.id);
+        if (!entry) {
+          this.addDefenderView(ev.def);
+          if (ev.def.kind === "militia") this.burst(ev.def.x, 0.6, ev.def.z, 0x9fc8ff, 8, 2, 3);
+        } else {
+          if (entry.lookKey !== ev.def.look) this.swapCharacter(entry, false);
+          if (entry.dead && !ev.def.dead) {
+            entry.dead = false;
+            entry.group.visible = true;
+            entry.group.scale.setScalar(1);
+            entry.char.revive();
+            this.ring(ev.def.x, ev.def.z, 1.4, ev.def.kind === "hero" ? 0xffe066 : 0x9fc8ff, 0.5);
+            if (ev.def.kind === "hero") this.cb.onToast(`${HERO.name}回來了！`);
+          }
+        }
+        break;
+      }
+      case "defHurt": {
+        this.defViews.get(ev.def.id)?.char.hurt();
+        if (ev.def.kind === "hero") this.floatText(ev.def.x, 2.3, ev.def.z, `-${ev.amount}`, "hurt");
+        break;
+      }
+      case "defDie": {
+        const entry = this.defViews.get(ev.def.id);
+        if (entry) {
+          entry.dead = true;
+          entry.fade = 1.6;
+          entry.char.die();
+        }
+        sound.hit();
+        break;
+      }
+      case "defRemove":
+        this.removeDefenderView(ev.def.id);
+        break;
+      case "heroSkill": {
+        this.ring(ev.x, ev.z, HERO.skillRadius, 0xffe066, 0.5);
+        this.ring(ev.x, ev.z, HERO.skillRadius * 0.6, 0xffffff, 0.35);
+        this.burst(ev.x, 1.0, ev.z, 0xfff1a8, 22, 6, 2);
+        this.defViews.get(this.battle.hero.id)?.char.play("2H_Melee_Attack_Spin", true);
+        this.shake = Math.max(this.shake, 0.12);
+        sound.heroSkill();
+        break;
+      }
+      case "spell":
+        this.spellFx(ev.spell, ev.x, ev.z);
+        break;
+      case "meteor": {
+        this.ring(ev.x, ev.z, 2.2, 0xff6a1f, 0.5);
+        this.burst(ev.x, 0.5, ev.z, 0xff8a2b, 20, 5, 5);
+        this.burst(ev.x, 0.5, ev.z, 0x4a3a2a, 10, 3, 3);
+        this.shake = Math.max(this.shake, 0.15);
+        sound.bomb();
+        break;
+      }
+      case "thunder": {
+        for (const p of ev.points) {
+          this.bolt([{ x: p.x + (Math.random() - 0.5) * 2, z: p.z + (Math.random() - 0.5) * 2, y: 14 } as Vec2, { x: p.x, z: p.z }], 0xfff3a0, 0.7);
+          this.ring(p.x, p.z, 1.4, 0xffe066, 0.4);
+        }
+        this.shake = Math.max(this.shake, 0.2);
+        sound.meteor();
+        break;
+      }
+      case "burn":
+        this.addBurnView(ev.zone);
+        break;
       case "waveStart": {
         sound.horn();
         const extra = ev.early > 0 ? `（提早出兵 +${ev.early} 金幣）` : "";
@@ -876,6 +1373,7 @@ export class BattleView {
         break;
       case "victory":
         sound.victory();
+        this.defViews.get(this.battle.hero.id)?.char.play("Cheer", true);
         this.cb.onResult(true, this.battle.lives, this.battle.maxLives);
         this.emitHud(true);
         break;
@@ -890,8 +1388,38 @@ export class BattleView {
     }
   }
 
+  private spellFx(id: SpellId, x: number, z: number): void {
+    const b = this.battle;
+    switch (id) {
+      case "reinforce":
+        this.ring(x, z, 1.8, 0x7fb4ff, 0.6);
+        sound.reinforce();
+        break;
+      case "meteor":
+        this.mark(x, z, 0xff6a1f, 2.6, 1.9);
+        sound.meteor();
+        break;
+      case "freeze":
+        this.ring(0, 0, (b.cols * TILE) / 2, 0x9fe8ff, 1.0);
+        for (const e of b.enemies) if (!e.dead && !e.leaked) this.burst(e.x, 1.0, e.z, 0xdff8ff, 6, 2, 2);
+        sound.magic();
+        this.cb.onToast("全場冰凍！敵人慢下來了。");
+        break;
+      case "heal":
+        if (this.castle) {
+          this.pillar(this.castle.position.x, this.castle.position.z, 0x6dffb0);
+          this.floatText(this.castle.position.x, 4, this.castle.position.z, "+3", "heal");
+        }
+        sound.upgradeTower();
+        break;
+      case "judge":
+        this.cb.onToast("城隍判官翻開生死簿，天雷落下！");
+        break;
+    }
+  }
+
   private addTowerView(t: Tower): void {
-    const vis = buildTower(t.kind, t.level);
+    const vis = buildTower(t.kind, t.level, t.branch);
     vis.root.position.set(t.x, 0.25, t.z);
     vis.head.rotation.y = t.aim;
     vis.root.traverse((o) => {
@@ -899,7 +1427,7 @@ export class BattleView {
       if (m.isMesh) m.userData.towerId = t.id;
     });
     this.scene.add(vis.root);
-    this.towerViews.set(t.id, { tower: t, vis, level: t.level, bounce: 0.45, recoil: 0 });
+    this.towerViews.set(t.id, { tower: t, vis, level: t.level, bounce: 0.45, recoil: 0, pulse: 0 });
   }
 
   private addEnemyView(e: Enemy): void {
@@ -920,24 +1448,137 @@ export class BattleView {
     this.enemyViews.delete(id);
   }
 
+  /* ------------------------------ 士兵與英雄 ------------------------------ */
+
+  private lookFor(d: Defender) {
+    if (d.kind === "hero") return HERO_LOOK;
+    if (d.kind === "militia") return MILITIA_LOOK;
+    return soldierLook(d.look);
+  }
+
+  private addDefenderView(d: Defender): void {
+    const group = new THREE.Group();
+    group.position.set(d.x, 0.22, d.z);
+    group.rotation.y = d.facing;
+    const look = this.lookFor(d);
+    const char = new Character(look);
+    char.root.scale.setScalar(CHAR_SCALE);
+    group.add(char.root);
+    const { bar, fill } = hpBar(look.height * CHAR_SCALE + 0.35, d.kind === "hero" ? 1.2 : 0.8);
+    bar.visible = false;
+    group.add(bar);
+    let halo: THREE.Mesh | null = null;
+    if (d.kind === "hero") {
+      halo = new THREE.Mesh(this.markGeo, new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }));
+      halo.rotation.x = -Math.PI / 2;
+      halo.position.y = 0.1;
+      halo.scale.setScalar(0.75);
+      group.add(halo);
+    }
+    this.scene.add(group);
+    this.defViews.set(d.id, { def: d, group, char, lookKey: d.look, hpBar: bar, hpFill: fill, heading: d.facing, lastSwing: 0, wasMoving: false, dead: d.dead, fade: 0, halo });
+    if (d.dead) group.visible = false;
+  }
+
+  /** 換外觀（兵營升級）或把方塊人換成正式模型 */
+  private swapCharacter(entry: DefEntry, onlyPlaceholder: boolean): void {
+    if (onlyPlaceholder && !entry.char.placeholder) return;
+    entry.group.remove(entry.char.root);
+    disposeObject(entry.char.root);
+    entry.char.dispose();
+    entry.char = new Character(this.lookFor(entry.def));
+    entry.char.root.scale.setScalar(CHAR_SCALE);
+    entry.group.add(entry.char.root);
+    entry.lookKey = entry.def.look;
+    if (entry.dead) entry.char.die();
+  }
+
+  private removeDefenderView(id: number): void {
+    const entry = this.defViews.get(id);
+    if (!entry) return;
+    this.burst(entry.group.position.x, 0.8, entry.group.position.z, 0xcfd8e8, 6, 1.5, 2);
+    this.scene.remove(entry.group);
+    disposeObject(entry.group);
+    entry.char.dispose();
+    this.defViews.delete(id);
+  }
+
+  private syncDefenders(raw: number, simDt: number, camQ: THREE.Quaternion): void {
+    for (const entry of this.defViews.values()) {
+      const d = entry.def;
+      const g = entry.group;
+      entry.char.update(simDt);
+      if (entry.dead) {
+        if (entry.fade > 0) {
+          entry.fade -= simDt;
+          if (entry.fade < 0.5) g.scale.setScalar(Math.max(0.01, entry.fade / 0.5));
+          if (entry.fade <= 0) g.visible = false;
+        }
+        entry.hpBar.visible = false;
+        continue;
+      }
+      g.visible = true;
+      g.position.set(d.x, 0.22, d.z);
+      let diff = d.facing - entry.heading;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      entry.heading += diff * Math.min(1, raw * 12);
+      g.rotation.y = entry.heading;
+      if (d.swing > entry.lastSwing + 0.05) entry.char.play(d.kind === "hero" && d.swing > 0.5 ? "2H_Melee_Attack_Spin" : entry.char.look.attack, true);
+      entry.lastSwing = d.swing;
+      if (d.moving !== entry.wasMoving) {
+        entry.char.loop(d.moving ? "Running_A" : "Idle");
+        entry.wasMoving = d.moving;
+      }
+      const ratio = Math.max(0, d.hp / d.maxHp);
+      entry.hpBar.visible = ratio < 0.999;
+      if (entry.hpBar.visible) {
+        entry.hpBar.quaternion.copy(camQ).premultiply(_q.copy(g.quaternion).invert());
+        const width = entry.hpFill.userData.width as number;
+        entry.hpFill.scale.x = Math.max(0.001, ratio);
+        entry.hpFill.position.x = -(1 - ratio) * width * 0.5;
+        (entry.hpFill.material as THREE.MeshBasicMaterial).color.setHex(d.kind === "hero" ? 0xffd34d : 0x6db8ff);
+      }
+      if (entry.halo) {
+        const sel = this.mode === "hero";
+        entry.halo.scale.setScalar(sel ? 0.85 + Math.sin(this.elapsed * 6) * 0.08 : 0.75);
+        (entry.halo.material as THREE.MeshBasicMaterial).opacity = sel ? 0.95 : 0.45;
+      }
+    }
+  }
+
+  /* ------------------------------ 子彈、火、火球 ------------------------------ */
+
   private addProjectileView(p: Projectile): void {
     let obj: THREE.Object3D;
     if (p.kind === "arrow") {
-      obj = new THREE.Mesh(this.arrowGeo, mat(0xf2e2b6, { emissive: 0x6b5a2a, emissiveIntensity: 0.6 }));
+      const color = p.stats.poison ? 0x9be36a : p.stats.armorPierce ? 0xffe9a0 : 0xf2e2b6;
+      obj = new THREE.Mesh(this.arrowGeo, mat(color, { emissive: color, emissiveIntensity: p.level >= 4 ? 0.9 : 0.4 }));
     } else if (p.kind === "orb") {
-      obj = new THREE.Mesh(this.orbGeo, new THREE.MeshBasicMaterial({ color: p.level >= 3 ? 0xf0d8ff : 0xc39bff }));
-      obj.scale.setScalar(0.9 + p.level * 0.2);
+      const color = p.stats.chain ? 0xa8e0ff : p.level >= 3 ? 0xf0d8ff : 0xc39bff;
+      obj = new THREE.Mesh(this.orbGeo, new THREE.MeshBasicMaterial({ color }));
+      obj.scale.setScalar(0.9 + Math.min(p.level, 4) * 0.2);
     } else {
-      obj = new THREE.Mesh(this.shellGeo, mat(0x26282c, { metal: 0.5, rough: 0.5 }));
-      obj.scale.setScalar(0.8 + p.level * 0.15);
+      const color = p.stats.burn ? 0x8a2a10 : 0x26282c;
+      obj = new THREE.Mesh(this.shellGeo, mat(color, { metal: 0.5, rough: 0.5, emissive: p.stats.burn ? 0xff4a10 : 0x000000, emissiveIntensity: 0.8 }));
+      obj.scale.setScalar(0.8 + Math.min(p.level, 4) * 0.15);
     }
     obj.position.set(p.x, p.y, p.z);
     this.scene.add(obj);
     this.projViews.set(p.id, obj);
   }
 
+  private addBurnView(z: BurnZone): void {
+    const m = new THREE.Mesh(this.burnGeo, new THREE.MeshBasicMaterial({ color: 0xff5a1f, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(z.x, 0.3, z.z);
+    m.scale.setScalar(z.r);
+    this.scene.add(m);
+    this.burnViews.set(z.id, m);
+  }
+
   private syncScene(raw: number, simDt: number): void {
     const b = this.battle;
+    const camQ = this.camera.quaternion;
 
     // 塔
     for (const [id, entry] of this.towerViews) {
@@ -947,22 +1588,33 @@ export class BattleView {
       // 轉向目標（平滑）
       let diff = t.aim - v.head.rotation.y;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      v.head.rotation.y += diff * Math.min(1, raw * 12);
-      if (v.spin) v.spin.rotation.y += raw * 1.6;
-      if (v.spin) v.spin.position.y = v.height - 0.6 + Math.sin(this.elapsed * 2 + id) * 0.12;
+      if (t.kind === "archer" || t.kind === "mage" || t.kind === "cannon") v.head.rotation.y += diff * Math.min(1, raw * 12);
+      if (v.spin) {
+        v.spin.rotation.y += raw * (t.kind === "bagua" ? 0.8 : 1.6);
+        if (t.kind !== "bagua") v.spin.position.y = v.height - 0.6 + Math.sin(this.elapsed * 2 + id) * 0.12;
+      }
+      if (t.kind === "bagua") v.head.rotation.y += raw * 1.5;
       if (entry.bounce > 0) {
         entry.bounce = Math.max(0, entry.bounce - raw);
         const k = 1 - entry.bounce / 0.45;
         v.root.scale.setScalar(1 + Math.sin(k * Math.PI) * 0.18);
+      } else if (entry.pulse > 0) {
+        entry.pulse = Math.max(0, entry.pulse - raw);
+        const k = 1 - entry.pulse / 0.35;
+        v.root.scale.set(1 + Math.sin(k * Math.PI) * 0.08, 1 - Math.sin(k * Math.PI) * 0.06, 1 + Math.sin(k * Math.PI) * 0.08);
       }
       if (entry.recoil > 0) {
         entry.recoil = Math.max(0, entry.recoil - raw * 5);
         if (v.recoil) v.recoil.position.z = -entry.recoil * 0.25;
       }
+      const crown = v.root.getObjectByName("crown");
+      if (crown) {
+        crown.rotation.y += raw * 2;
+        crown.position.y = v.height + Math.sin(this.elapsed * 2.5 + id) * 0.12;
+      }
     }
 
     // 敵人
-    const camQ = this.camera.quaternion;
     for (const entry of this.enemyViews.values()) {
       const e = entry.enemy;
       const v = entry.vis;
@@ -971,13 +1623,19 @@ export class BattleView {
       entry.heading += diff * Math.min(1, raw * 10);
       v.root.position.set(e.x, 0.2, e.z);
       v.root.rotation.y = entry.heading;
+      const stunned = e.stunTimer > 0;
+      const blocked = e.blockedBy !== 0 && !stunned;
       const slow = e.slowTimer > 0 ? e.slowFactor : 1;
-      entry.phase += simDt * e.def.speed * 2.6 * slow;
+      if (!stunned && !blocked) entry.phase += simDt * e.def.speed * 2.6 * slow;
       const s = Math.sin(entry.phase);
-      v.legs.forEach((leg, i) => (leg.rotation.x = s * 0.7 * (i % 2 === 0 ? 1 : -1)));
-      v.arms.forEach((arm, i) => (arm.rotation.x = -s * 0.5 * (i % 2 === 0 ? 1 : -1)));
+      v.legs.forEach((leg, i) => (leg.rotation.x = blocked || stunned ? 0 : s * 0.7 * (i % 2 === 0 ? 1 : -1)));
+      if (blocked) {
+        const swing = Math.max(0, 1 - e.atkCd) ** 3;
+        v.arms.forEach((arm, i) => (arm.rotation.x = -swing * 1.4 * (i === 0 ? 1 : 0.3)));
+      } else v.arms.forEach((arm, i) => (arm.rotation.x = -s * 0.5 * (i % 2 === 0 ? 1 : -1)));
       v.wings.forEach((w) => (w.rotation.z = Math.sin(this.elapsed * 10 + entry.phase) * 0.6 * (w.userData.side as number)));
-      v.body.position.y = v.hover + Math.abs(Math.sin(entry.phase)) * (v.hover > 0 ? 0.25 : 0.1);
+      v.body.position.y = v.hover + (stunned ? 0 : Math.abs(Math.sin(entry.phase)) * (v.hover > 0 ? 0.25 : 0.1));
+      v.body.rotation.z = stunned ? Math.sin(this.elapsed * 14) * 0.12 : 0;
       // 血條面向鏡頭
       v.hpBar.quaternion.copy(camQ);
       v.hpBar.quaternion.premultiply(_q.copy(v.root.quaternion).invert());
@@ -986,11 +1644,16 @@ export class BattleView {
       v.hpFill.scale.x = Math.max(0.001, ratio);
       v.hpFill.position.x = -(1 - ratio) * width * 0.5;
       (v.hpFill.material as THREE.MeshBasicMaterial).color.setHex(ratio > 0.55 ? 0x5ee06b : ratio > 0.25 ? 0xf5c542 : 0xf05454);
-      const flash = e.hitFlash > 0 ? 0.9 : 0;
-      for (const m of v.flashMats) {
-        m.emissive.setRGB(flash, flash, flash);
-      }
+      // 狀態顏色：受傷閃白、暈眩黃、冰凍藍、中毒綠
+      if (e.hitFlash > 0) _c.setRGB(0.9, 0.9, 0.9);
+      else if (stunned) _c.setRGB(0.55, 0.45, 0.05);
+      else if (e.slowTimer > 0 && e.slowFactor < 0.75) _c.setRGB(0.05, 0.25, 0.55);
+      else if (e.poisonTimer > 0) _c.setRGB(0.12, 0.38, 0.02);
+      else _c.setRGB(0, 0, 0);
+      for (const m of v.flashMats) m.emissive.copy(_c);
     }
+
+    this.syncDefenders(raw, simDt, camQ);
 
     // 子彈
     const alive = new Set<number>();
@@ -1013,6 +1676,43 @@ export class BattleView {
       if (!alive.has(id)) {
         this.scene.remove(obj);
         this.projViews.delete(id);
+      }
+    }
+
+    // 地上的火
+    for (const [id, m] of this.burnViews) {
+      const zone = b.burns.find((z) => z.id === id);
+      if (!zone) {
+        this.scene.remove(m);
+        (m.material as THREE.Material).dispose();
+        this.burnViews.delete(id);
+        continue;
+      }
+      (m.material as THREE.MeshBasicMaterial).opacity = Math.min(1, zone.t) * (0.4 + Math.sin(this.elapsed * 18 + id) * 0.12);
+      if (Math.random() < raw * 6) this.burst(zone.x + (Math.random() - 0.5) * zone.r, 0.4, zone.z + (Math.random() - 0.5) * zone.r, 0xffa040, 1, 0.5, 2.5);
+    }
+
+    // 從天而降的火球
+    const pending = new Set<object>(b.meteors);
+    for (const m of b.meteors) {
+      const left = m.at - b.time;
+      let obj = this.meteorViews.get(m);
+      if (left > 0.7) continue;
+      if (!obj) {
+        obj = new THREE.Mesh(this.meteorGeo, new THREE.MeshBasicMaterial({ color: 0xffa040 }));
+        this.scene.add(obj);
+        this.meteorViews.set(m, obj);
+      }
+      const k = Math.max(0, left / 0.7);
+      obj.position.set(m.x - k * 6, 0.5 + k * 18, m.z - k * 3);
+      obj.rotation.x += raw * 6;
+      if (Math.random() < 0.6) this.burst(obj.position.x, obj.position.y, obj.position.z, 0xff6a1f, 1, 0.6, 0.5);
+    }
+    for (const [key, obj] of this.meteorViews) {
+      if (!pending.has(key)) {
+        this.scene.remove(obj);
+        (obj.material as THREE.Material).dispose();
+        this.meteorViews.delete(key);
       }
     }
 
@@ -1043,6 +1743,47 @@ export class BattleView {
     this.vfx.push({ kind: "ring", mesh: m, age: 0, life, grow: radius / 0.7 });
   }
 
+  /** 地上不動、閃爍後淡出的圈（火雨落點、英雄目的地） */
+  private mark(x: number, z: number, color: number, radius: number, life: number): void {
+    const m = new THREE.Mesh(this.markGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.34, z);
+    m.scale.setScalar(radius);
+    this.scene.add(m);
+    this.vfx.push({ kind: "mark", mesh: m, age: 0, life, base: radius });
+  }
+
+  /** 閃電：在點之間畫鋸齒狀的光（點的 y 沒給就是離地 1.2） */
+  private bolt(points: Array<Vec2 & { y?: number }>, color: number, width: number): void {
+    const n = this.soft ? 2 : 4;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1];
+      const b = points[i];
+      const ay = a.y ?? 1.2;
+      const by = b.y ?? 1.2;
+      let px = a.x;
+      let py = ay;
+      let pz = a.z;
+      for (let j = 1; j <= n; j++) {
+        const k = j / n;
+        const jitter = j < n ? 0.45 : 0;
+        const nx = a.x + (b.x - a.x) * k + (Math.random() - 0.5) * jitter;
+        const ny = ay + (by - ay) * k + (Math.random() - 0.5) * jitter;
+        const nz = a.z + (b.z - a.z) * k + (Math.random() - 0.5) * jitter;
+        const len = Math.hypot(nx - px, ny - py, nz - pz);
+        const geo = new THREE.CylinderGeometry(0.05 * width, 0.05 * width, len, 4, 1, true);
+        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }));
+        m.position.set((px + nx) / 2, (py + ny) / 2, (pz + nz) / 2);
+        m.quaternion.setFromUnitVectors(_up, _v.set(nx - px, ny - py, nz - pz).normalize());
+        this.scene.add(m);
+        this.vfx.push({ kind: "bolt", mesh: m, age: 0, life: 0.28 });
+        px = nx;
+        py = ny;
+        pz = nz;
+      }
+    }
+  }
+
   private burst(x: number, y: number, z: number, color: number, count: number, speed: number, up: number): void {
     const n = this.soft ? Math.ceil(count / 3) : count;
     for (let i = 0; i < n; i++) {
@@ -1070,6 +1811,12 @@ export class BattleView {
   private updateVfx(raw: number): void {
     // 一格最多算 0.05 秒，手機卡頓時特效不會整段被跳過
     const dt = Math.min(raw, 0.05);
+    // 特效太多時先收掉最舊的火花，免得手機變慢
+    if (this.vfx.length > 420) {
+      for (let i = 0; i < this.vfx.length && this.vfx.length > 360; i++) {
+        if (this.vfx[i].kind === "spark") this.vfx[i].age = this.vfx[i].life;
+      }
+    }
     for (let i = this.vfx.length - 1; i >= 0; i--) {
       const v = this.vfx[i];
       v.age += dt;
@@ -1077,7 +1824,7 @@ export class BattleView {
       const material = v.mesh.material as THREE.MeshBasicMaterial;
       if (k >= 1) {
         this.scene.remove(v.mesh);
-        if (v.kind === "pillar") v.mesh.geometry.dispose();
+        if (v.kind === "pillar" || v.kind === "bolt") v.mesh.geometry.dispose();
         material.dispose();
         this.vfx.splice(i, 1);
         continue;
@@ -1093,6 +1840,10 @@ export class BattleView {
       } else if (v.kind === "pillar") {
         material.opacity = (1 - k) * 0.45;
         v.mesh.scale.set(1 + k * 0.4, 1, 1 + k * 0.4);
+      } else if (v.kind === "bolt") {
+        material.opacity = k < 0.3 ? 1 : (1 - k) / 0.7;
+      } else if (v.kind === "mark") {
+        material.opacity = (0.55 + Math.sin(v.age * 18) * 0.35) * (k < 0.75 ? 1 : (1 - k) / 0.25);
       }
     }
   }
@@ -1110,7 +1861,7 @@ export class BattleView {
     el.className = `float-num float-${kind}`;
     el.textContent = text;
     el.style.display = "block";
-    this.floats.push({ el, pos: new THREE.Vector3(x, y, z), age: 0, life: kind === "gold" ? 1.1 : 0.75 });
+    this.floats.push({ el, pos: new THREE.Vector3(x, y, z), age: 0, life: kind === "gold" || kind === "heal" ? 1.1 : 0.75 });
   }
 
   private updateFloats(dt: number): void {
@@ -1139,6 +1890,21 @@ export class BattleView {
     }
   }
 
+  /** 測試用：英雄在畫面上的位置 */
+  projectHero(): { x: number; y: number } {
+    const h = this.battle.hero;
+    _v.set(h.x, 0.8, h.z).project(this.camera);
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return { x: rect.left + ((_v.x + 1) / 2) * rect.width, y: rect.top + ((1 - _v.y) / 2) * rect.height };
+  }
+
+  /** 測試用：世界座標在畫面上的位置 */
+  projectPoint(x: number, z: number): { x: number; y: number } {
+    _v.set(x, 0.25, z).project(this.camera);
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return { x: rect.left + ((_v.x + 1) / 2) * rect.width, y: rect.top + ((1 - _v.y) / 2) * rect.height };
+  }
+
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
@@ -1153,6 +1919,7 @@ export class BattleView {
     dom.removeEventListener("webglcontextrestored", this.onRestored);
     window.removeEventListener("resize", this.onResize);
     this.controls.dispose();
+    for (const entry of this.defViews.values()) entry.char.dispose();
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.geometry) m.geometry.dispose();
@@ -1165,3 +1932,4 @@ export class BattleView {
 
 const _q = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0);
+const _c = new THREE.Color();
