@@ -32,7 +32,7 @@ export const THEMES: Record<Theme, ThemeLook> = {
     particle: { color: 0xffffff, size: 0.2, rise: false, speed: 0.8 }, border: "pine",
   },
   volcano: {
-    sky: 0x6a3d34, ground: 0x3a2a24, grass: [0.36, 0.28, 0.23], path: [0.56, 0.36, 0.24], pathExt: 0x6a4a34, pebble: 0x2a1d18,
+    sky: 0x6a3d34, ground: 0x34241f, grass: [0.31, 0.23, 0.2], path: [0.68, 0.44, 0.27], pathExt: 0x6a4a34, pebble: 0x2a1d18,
     hemiSky: 0xffb08a, hemiGround: 0x3a1a12, hemi: 0.8, sunColor: 0xffc49a, sun: 1.7,
     particle: { color: 0xff8a2b, size: 0.18, rise: true, speed: 1.3 }, border: "rock",
   },
@@ -47,13 +47,13 @@ export const THEMES: Record<Theme, ThemeLook> = {
     particle: { color: 0x6fe6ff, size: 0.26, rise: true, speed: 0.35 }, border: "bamboo",
   },
   demon: {
-    sky: 0x2a1020, ground: 0x24141c, grass: [0.3, 0.2, 0.26], path: [0.36, 0.28, 0.32], pathExt: 0x3a2a30, pebble: 0x1a1016,
-    hemiSky: 0xd88aff, hemiGround: 0x2a0a10, hemi: 0.8, sunColor: 0xff9a8a, sun: 1.4,
+    sky: 0x2a1020, ground: 0x1e1018, grass: [0.24, 0.14, 0.2], path: [0.6, 0.44, 0.38], pathExt: 0x7a5a4e, pebble: 0x3a2420,
+    hemiSky: 0xe0a0ff, hemiGround: 0x2a0a10, hemi: 0.95, sunColor: 0xffb0a0, sun: 1.6,
     particle: { color: 0xc06aff, size: 0.22, rise: true, speed: 0.9 }, border: "crystal",
   },
   ghost: {
-    sky: 0x1e2636, ground: 0x283230, grass: [0.25, 0.32, 0.29], path: [0.44, 0.44, 0.46], pathExt: 0x55555c, pebble: 0x3a3a40,
-    hemiSky: 0x8fa8d8, hemiGround: 0x1a2220, hemi: 0.75, sunColor: 0xb8ccff, sun: 1.2,
+    sky: 0x222b3d, ground: 0x283230, grass: [0.25, 0.33, 0.29], path: [0.52, 0.52, 0.55], pathExt: 0x5e5e66, pebble: 0x3a3a40,
+    hemiSky: 0x9fb8e8, hemiGround: 0x1a2220, hemi: 0.95, sunColor: 0xc8d8ff, sun: 1.45,
     particle: { color: 0x7dffb0, size: 0.26, rise: true, speed: 0.4 }, border: "deadtree",
   },
 };
