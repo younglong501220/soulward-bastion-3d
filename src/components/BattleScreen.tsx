@@ -1,4 +1,4 @@
-import { ArrowUpCircle, Bomb, Coins, Crosshair, FastForward, Flag, Heart, HelpCircle, Home, RotateCcw, ScanEye, Sparkles, Star, Swords, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowUpCircle, RotateCw, Bomb, Coins, Crosshair, FastForward, Flag, Heart, HelpCircle, Home, RotateCcw, ScanEye, Sparkles, Star, Swords, Volume2, VolumeX, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { gamePause } from "../pauseControl";
 import { starsFor, type LevelDef } from "../game/data/levels";
@@ -76,6 +76,8 @@ export function BattleScreen({ level, settings, onSettings, onExit, onRetry, onP
       else if (e.key === "Escape") v.deselect();
       else if (e.key === "u" || e.key === "U") v.upgradeSelected();
       else if (e.key === "x" || e.key === "X") v.sellSelected();
+      else if (e.key === "q" || e.key === "Q") v.rotateView(Math.PI / 4);
+      else if (e.key === "e" || e.key === "E") v.rotateView(-Math.PI / 4);
       else if (e.code === "Space") {
         e.preventDefault();
         v.callNextWave();
@@ -139,6 +141,12 @@ export function BattleScreen({ level, settings, onSettings, onExit, onRetry, onP
               </button>
               <button type="button" className="hud-btn" onClick={() => onSettings({ muted: !settings.muted })} title={settings.muted ? "打開聲音" : "關掉聲音"} aria-label={settings.muted ? "打開聲音" : "關掉聲音"}>
                 {settings.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+              <button type="button" className="hud-btn" onClick={() => v?.rotateView(Math.PI / 4)} title="往左轉（Q）" aria-label="鏡頭往左轉">
+                <RotateCcw className="h-4 w-4" />
+              </button>
+              <button type="button" className="hud-btn" onClick={() => v?.rotateView(-Math.PI / 4)} title="往右轉（E）" aria-label="鏡頭往右轉">
+                <RotateCw className="h-4 w-4" />
               </button>
               <button type="button" className="hud-btn" onClick={() => v?.resetCamera()} title="鏡頭回到全景" aria-label="鏡頭回到全景">
                 <ScanEye className="h-4 w-4" />
@@ -232,8 +240,9 @@ export function BattleScreen({ level, settings, onSettings, onExit, onRetry, onP
               <li><b>升級、賣掉：</b>點已經蓋好的塔。</li>
               <li><b>三種塔：</b>箭塔快、能打飛行；法師塔不怕盔甲；砲塔炸一群，但打不到飛行。</li>
               <li><b>出兵：</b>準備好按「開始第 1 波」；倒數中提早出兵有獎金。</li>
-              <li><b>鏡頭：</b>拖曳移動、滾輪或兩指縮放、右鍵或兩指旋轉。</li>
-              <li><b>快捷鍵：</b>1／2／3 選塔、U 升級、X 賣掉、空白鍵出兵、P 暫停、Esc 取消。</li>
+              <li><b>鏡頭（電腦）：</b>左鍵拖曳旋轉、右鍵拖曳移動、滾輪縮放；右上角也有左轉、右轉、回到全景的按鈕，或按 Q／E 轉。</li>
+              <li><b>鏡頭（手機）：</b>一指拖曳移動、兩指縮放和旋轉。</li>
+              <li><b>快捷鍵：</b>1／2／3 選塔、U 升級、X 賣掉、Q／E 轉鏡頭、空白鍵出兵、P 暫停、Esc 取消。</li>
             </ul>
             <button type="button" className="btn-gold mt-3 w-full" onClick={closeHelp}>知道了</button>
           </div>

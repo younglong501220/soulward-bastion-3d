@@ -142,6 +142,7 @@ export class BattleView {
   private downPos = { x: 0, y: 0, id: -1 };
   private baseDistance = 40;
   private portrait = false;
+  private rotateLeft = 0;
   private floatLayer: HTMLDivElement;
   private floatPool: HTMLDivElement[] = [];
   private floats: Array<{ el: HTMLDivElement; pos: THREE.Vector3; age: number; life: number }> = [];
@@ -185,7 +186,9 @@ export class BattleView {
     this.controls = new OrbitControls(this.camera, dom);
     this.controls.enableDamping = !this.soft;
     this.controls.dampingFactor = 0.08;
-    this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+    // 電腦：左鍵拖曳旋轉、右鍵（或 Shift＋左鍵）拖曳移動、滾輪縮放
+    this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    this.controls.rotateSpeed = 0.8;
     this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
     this.controls.screenSpacePanning = false;
     this.controls.minPolarAngle = 0.3;
@@ -427,8 +430,6 @@ export class BattleView {
     this.camera.far = this.baseDistance + 160;
     this.camera.updateProjectionMatrix();
     const azimuth = portrait ? Math.PI / 2 : 0;
-    this.controls.minAzimuthAngle = azimuth - 0.9;
-    this.controls.maxAzimuthAngle = azimuth + 0.9;
     if (reset) {
       const tz = portrait ? 0 : 1.2;
       const tx = portrait ? 1.2 : 0;
@@ -462,6 +463,11 @@ export class BattleView {
     }
     this.syncScene(0.016, 0.016);
     this.emitHud(true);
+  }
+
+  /** 鏡頭繞著地圖中心轉（按鈕、Q／E 鍵用），0.35 秒轉完 */
+  rotateView(angle: number): void {
+    this.rotateLeft += angle;
   }
 
   resetCamera(): void {
@@ -741,6 +747,12 @@ export class BattleView {
         this.hudTimer = 0.1;
         this.emitHud();
       }
+    }
+    if (Math.abs(this.rotateLeft) > 1e-4) {
+      const step = Math.abs(this.rotateLeft) < 0.02 ? this.rotateLeft : this.rotateLeft * Math.min(1, raw * 9);
+      this.rotateLeft -= step;
+      _v.copy(this.camera.position).sub(this.controls.target).applyAxisAngle(_up, step);
+      this.camera.position.copy(this.controls.target).add(_v);
     }
     this.controls.update();
     this.clampTarget();
@@ -1152,3 +1164,4 @@ export class BattleView {
 }
 
 const _q = new THREE.Quaternion();
+const _up = new THREE.Vector3(0, 1, 0);
