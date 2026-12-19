@@ -1,5 +1,6 @@
 // 存檔：關卡星等、天賦與設定。key 格式「遊戲名-save-v1:欄位」，跟原本三款完全分開。
 import type { Difficulty, TalentRanks } from "./data/meta";
+import type { MusicMode } from "../audio/music";
 
 const PREFIX = "soulward-bastion-3d-save-v1:";
 
@@ -22,6 +23,10 @@ export interface Settings {
   /** 是否看過新手提示 */
   seenIntro: boolean;
   difficulty: Difficulty;
+  /** 背景音樂：auto 依章節、off 停止，或固定某一首 */
+  musicMode: MusicMode;
+  /** 音樂音量 0–1 */
+  musicVolume: number;
 }
 
 function read<T>(field: string, fallback: T): T {
@@ -75,7 +80,8 @@ export function saveTalents(talents: TalentRanks): Progress {
 }
 
 export function loadSettings(): Settings {
-  return read<Settings>("settings", { speed: 1, muted: false, seenIntro: false, difficulty: "normal" });
+  const defaults: Settings = { speed: 1, muted: false, seenIntro: false, difficulty: "normal", musicMode: "auto", musicVolume: 0.6 };
+  return { ...defaults, ...read<Partial<Settings>>("settings", {}) };
 }
 
 export function saveSettings(s: Settings): void {

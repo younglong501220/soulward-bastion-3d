@@ -1,4 +1,4 @@
-import { ArrowUpCircle, Bomb, CircleDollarSign, CloudLightning, Coins, Crosshair, FastForward, Flag, Flame, Hammer, Heart, HelpCircle, Home, Link, Merge, RotateCcw, RotateCw, ScanEye, Shield, Snowflake, Sparkles, Star, Sword, Swords, Users, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowUpCircle, Bomb, CircleDollarSign, CloudLightning, Coins, Crosshair, FastForward, Flag, Flame, Hammer, Heart, HelpCircle, Home, Link, Merge, Music, RotateCcw, RotateCw, ScanEye, Shield, Snowflake, Sparkles, Star, Sword, Swords, Users, Volume2, VolumeX, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { gamePause } from "../pauseControl";
 import { starsFor, type LevelDef } from "../game/data/levels";
@@ -8,6 +8,7 @@ import { BattleView, type HudSnapshot } from "../game/render/BattleView";
 import { recordEndless, recordResult, saveSettings, type Progress, type Settings } from "../game/save";
 import type { TalentRanks } from "../game/data/meta";
 import { WEATHER_TEXT } from "../game/data/meta";
+import { MusicPanel } from "./MusicPanel";
 
 interface Props {
   level: LevelDef;
@@ -54,6 +55,7 @@ export function BattleScreen({ level, endless, talents, settings, onSettings, on
   const [result, setResult] = useState<{ won: boolean; stars: number; lives: number; wave: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState(!settings.seenIntro);
+  const [showMusic, setShowMusic] = useState(false);
   const toastId = useRef(0);
 
   const pushToast = useCallback((text: string, alert = false) => {
@@ -182,7 +184,10 @@ export function BattleScreen({ level, endless, talents, settings, onSettings, on
                 <FastForward className="h-4 w-4" />
                 <span className="text-xs font-bold">{hud.speed}×</span>
               </button>
-              <button type="button" className="hud-btn" onClick={() => onSettings({ muted: !settings.muted })} title={settings.muted ? "打開聲音" : "關掉聲音"} aria-label={settings.muted ? "打開聲音" : "關掉聲音"}>
+              <button type="button" className="hud-btn" onClick={() => setShowMusic(true)} title="音樂" aria-label="音樂設定">
+                <Music className="h-4 w-4" />
+              </button>
+              <button type="button" className="hud-btn hud-mute" onClick={() => onSettings({ muted: !settings.muted })} title={settings.muted ? "打開聲音" : "關掉聲音"} aria-label={settings.muted ? "打開聲音" : "關掉聲音"}>
                 {settings.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
               <button type="button" className="hud-btn" onClick={() => v?.rotateView(Math.PI / 4)} title="往左轉（Q）" aria-label="鏡頭往左轉">
@@ -358,6 +363,7 @@ export function BattleScreen({ level, endless, talents, settings, onSettings, on
         </>
       )}
 
+      {showMusic && <MusicPanel settings={settings} onSettings={onSettings} onClose={() => setShowMusic(false)} />}
       {showHelp && !error && (
         <div className="modal-back" onClick={closeHelp}>
           <div className="panel modal-card" onClick={(e) => e.stopPropagation()}>

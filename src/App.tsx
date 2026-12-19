@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { sound } from "./audio/kingdomSound";
+import { music } from "./audio/music";
 import { TitleScreen } from "./components/TitleScreen";
 import { LEVELS, type LevelDef } from "./game/data/levels";
 // 3D 戰場程式比較大，等到要進關卡才載入（選關畫面出現後會先在背景預載）
@@ -17,12 +18,16 @@ export default function App() {
 
   useEffect(() => {
     sound.setMuted(settings.muted);
+    music.configure({ mode: settings.musicMode, volume: settings.musicVolume, muted: settings.muted });
     saveSettings(settings);
   }, [settings]);
 
   // 手機要在第一次點擊時才能出聲
   useEffect(() => {
-    const unlock = () => sound.unlock();
+    const unlock = () => {
+      sound.unlock();
+      music.unlock();
+    };
     const evs = ["pointerup", "touchend", "click", "keydown"];
     evs.forEach((e) => window.addEventListener(e, unlock, { passive: true }));
     return () => evs.forEach((e) => window.removeEventListener(e, unlock));
@@ -32,6 +37,11 @@ export default function App() {
     const t = window.setTimeout(() => void loadBattle(), 1200);
     return () => window.clearTimeout(t);
   }, []);
+
+  // 自動模式：選關畫面播主題曲，進關卡播該章的曲子
+  useEffect(() => {
+    music.setScene(level ? level.chapter : "title");
+  }, [level]);
 
   const updateSettings = useCallback((patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch })), []);
 

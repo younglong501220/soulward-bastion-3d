@@ -1,8 +1,9 @@
-import { Infinity as InfinityIcon, Lock, Minus, Play, Plus, RotateCcw, Sparkles, Star, Swords, Volume2, VolumeX, X } from "lucide-react";
+import { Infinity as InfinityIcon, Lock, Minus, Music, Play, Plus, RotateCcw, Sparkles, Star, Swords, Volume2, VolumeX, X } from "lucide-react";
 import { useState } from "react";
 import { CHAPTER_NAMES, previousLevel, type LevelDef } from "../game/data/levels";
 import { DIFFICULTIES, DIFFICULTY_ORDER, TALENTS, TALENT_ORDER, talentPoints, talentSpent, type TalentId, type TalentRanks } from "../game/data/meta";
 import type { Progress, Settings } from "../game/save";
+import { MusicPanel } from "./MusicPanel";
 
 interface Props {
   levels: LevelDef[];
@@ -16,6 +17,7 @@ interface Props {
 export function TitleScreen({ levels, progress, settings, onSettings, onStart, onTalents }: Props) {
   const chapters = [1, 2, 3, 4] as const;
   const [showTalents, setShowTalents] = useState(false);
+  const [showMusic, setShowMusic] = useState(false);
   const points = talentPoints(progress.stars);
   const left = points - talentSpent(progress.talents);
   const unlocked = (lv: LevelDef) => {
@@ -35,6 +37,10 @@ export function TitleScreen({ levels, progress, settings, onSettings, onStart, o
               王國邊城、妖怪山道、幽冥古鎮，最後殺進天魔領域。蓋塔、升級、擋住每一波入侵者。
             </p>
           </div>
+          <div className="flex shrink-0 gap-1.5">
+          <button type="button" className="hud-btn" onClick={() => setShowMusic(true)} aria-label="音樂設定" title="音樂">
+            <Music className="h-5 w-5" />
+          </button>
           <button
             type="button"
             className="hud-btn shrink-0"
@@ -44,6 +50,7 @@ export function TitleScreen({ levels, progress, settings, onSettings, onStart, o
           >
             {settings.muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
           </button>
+          </div>
         </header>
 
         <section className="panel flex flex-wrap items-center justify-between gap-3 p-3 sm:p-4">
@@ -128,6 +135,7 @@ export function TitleScreen({ levels, progress, settings, onSettings, onStart, o
       </div>
 
       {showTalents && <TalentModal points={points} talents={progress.talents} onChange={onTalents} onClose={() => setShowTalents(false)} />}
+      {showMusic && <MusicPanel settings={settings} onSettings={onSettings} onClose={() => setShowMusic(false)} />}
     </main>
   );
 }
