@@ -1,11 +1,15 @@
-import { ArrowUpCircle, Bomb, CircleDollarSign, CloudLightning, Coins, Crosshair, FastForward, Flag, Flame, Hammer, Heart, HelpCircle, Home, Link, Merge, Music, RotateCcw, RotateCw, ScanEye, Shield, Snowflake, Sparkles, Star, Sword, Swords, Users, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowUpCircle, Bomb, CircleDollarSign, CloudLightning, Coins, Crosshair, FastForward, Flag, Flame, Hammer, Heart, HelpCircle, Home, Link, Merge, Music, RotateCcw, RotateCw, ScanEye, Shield, Snowflake, Sparkles, Star, Sword, Swords, Trophy, Users, Volume2, VolumeX, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { gamePause } from "../pauseControl";
 import { starsFor, type LevelDef } from "../game/data/levels";
 import { TOWER_ORDER, TOWERS, type TowerKind } from "../game/data/towers";
 import { SPELL_ORDER, type SpellId } from "../game/data/spells";
 import { BattleView, type HudSnapshot } from "../game/render/BattleView";
-import { recordEndless, recordResult, saveSettings, type Progress, type Settings } from "../game/save";
+import { recordBattle, saveSettings, type Progress, type Settings } from "../game/save";
+import type { BattleReport } from "../game/core/battle";
+import type { AchDef } from "../game/data/achievements";
+import { BattleReportView } from "./BattleReportView";
+import { Tutorial } from "./Tutorial";
 import type { TalentRanks } from "../game/data/meta";
 import { WEATHER_TEXT } from "../game/data/meta";
 import { MusicPanel } from "./MusicPanel";
@@ -52,9 +56,13 @@ export function BattleScreen({ level, endless, talents, settings, onSettings, on
   const viewRef = useRef<BattleView | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [result, setResult] = useState<{ won: boolean; stars: number; lives: number; wave: number } | null>(null);
+  const [result, setResult] = useState<{ won: boolean; stars: number; lives: number; wave: number; report: BattleReport; time: number; kills: number; unlocked: AchDef[] } | null>(null);
+  const [resultTab, setResultTab] = useState<"result" | "report">("result");
+  const recorded = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const [showHelp, setShowHelp] = useState(!settings.seenIntro);
+  // 第一關第一次玩：跑引導教學（取代說明視窗）
+  const [tutorial, setTutorial] = useState(() => !settings.tutorialDone && !endless && level.id === "c1-greenwood");
+  const [showHelp, setShowHelp] = useState(() => !settings.seenIntro && !(!settings.tutorialDone && !endless && level.id === "c1-greenwood"));
   const [showMusic, setShowMusic] = useState(false);
   const toastId = useRef(0);
 
@@ -77,11 +85,15 @@ export function BattleScreen({ level, endless, talents, settings, onSettings, on
           onHud: setHud,
           onToast: pushToast,
           onResult: (won, lives, maxLives) => {
-            const wave = viewRef.current?.battle.bestWave ?? 0;
+            const b = viewRef.current?.battle;
+            if (!b) return;
+            const wave = b.bestWave;
             const stars = won ? starsFor(lives, maxLives) : 0;
-            if (won) onProgress(recordResult(level.id, stars, lives, settings.difficulty));
-            if (endless) onProgress(recordEndless(level.id, wave));
-            window.setTimeout(() => setResult({ won, stars, lives, wave }), 900);
+            recorded.current = true;
+            const report = structuredClone(b.report);
+            const { progress, unlocked } = recordBattle({ report, outcome: won ? "won" : "lost", levelId: level.id, stars, lives, leaks: b.leaks, wave, difficulty: settings.difficulty, endless });
+            onProgress(progress);
+            window.setTimeout(() => setResult({ won, stars, lives, wave, report, time: b.time, kills: b.kills, unlocked }), 900);
           },
           onWebglError: setError,
         },
@@ -126,6 +138,12 @@ export function BattleScreen({ level, endless, talents, settings, onSettings, on
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
+      // 中途離開或重來：還是記下見過的敵人和擊倒數
+      const b = viewRef.current?.battle;
+      if (b && !recorded.current && b.wave > 0) {
+        recorded.current = true;
+        recordBattle({ report: b.report, outcome: "quit", levelId: level.id, stars: 0, lives: b.lives, leaks: b.leaks, wave: b.bestWave, difficulty: settings.difficulty, endless });
+      }
       unmountPause();
       view?.dispose();
       viewRef.current = null;
@@ -218,7 +236,7 @@ export function BattleScreen({ level, endless, talents, settings, onSettings, on
           )}
 
           {/* 訊息 */}
-          <div className="toast-stack pointer-events-none">
+          <div className={`toast-stack pointer-events-none ${tutorial ? "toast-stack-tut" : ""}`}>
             {toasts.map((t) => (
               <div key={t.id} className={`toast ${t.alert ? "toast-alert" : ""}`}>{t.text}</div>
             ))}
@@ -363,6 +381,16 @@ export function BattleScreen({ level, endless, talents, settings, onSettings, on
         </>
       )}
 
+      {tutorial && hud && !result && !error && (
+        <Tutorial
+          hud={hud}
+          view={viewRef.current}
+          onFinish={() => {
+            setTutorial(false);
+            onSettings({ tutorialDone: true, seenIntro: true });
+          }}
+        />
+      )}
       {showMusic && <MusicPanel settings={settings} onSettings={onSettings} onClose={() => setShowMusic(false)} />}
       {showHelp && !error && (
         <div className="modal-back" onClick={closeHelp}>
@@ -382,36 +410,61 @@ export function BattleScreen({ level, endless, talents, settings, onSettings, on
               <li><b>鏡頭（手機）：</b>一指拖曳移動、兩指縮放和旋轉。</li>
               <li><b>快捷鍵：</b>1～7 選塔、U／I 升級（分支）、M 合體、F 集合點、X 賣掉、H 英雄、R 技能、Z／C／V／B／N 法術、空白鍵出兵、P 暫停、Esc 取消。</li>
             </ul>
-            <button type="button" className="btn-gold mt-3 w-full" onClick={closeHelp}>知道了</button>
+            <div className="mt-3 flex gap-2">
+              {level.id === "c1-greenwood" && !endless && !tutorial && hud?.phase === "ready" && (
+                <button type="button" className="btn-dark flex-1" onClick={() => { setShowHelp(false); setTutorial(true); }}>重看教學</button>
+              )}
+              <button type="button" className="btn-gold flex-1" onClick={closeHelp}>知道了</button>
+            </div>
+            <p className="mt-2 text-[11px] opacity-70">敵人、塔和法術的詳細數值都在選關畫面的「圖鑑」裡。</p>
           </div>
         </div>
       )}
 
       {result && (
         <div className="modal-back">
-          <div className="panel modal-card text-center">
+          <div className="panel modal-card result-card text-center">
             {endless ? (
-              <>
-                <h2 className="text-2xl font-black text-[#ffe066]">撐到第 {result.wave} 波！</h2>
-                <p className="my-3 text-sm">無盡模式結束。最高紀錄會記在選關畫面上。</p>
-              </>
+              <h2 className="text-2xl font-black text-[#ffe066]">撐到第 {result.wave} 波！</h2>
             ) : (
-              <>
-                <h2 className={`text-2xl font-black ${result.won ? "text-[#ffe066]" : "text-[#ff8a80]"}`}>{result.won ? "守住了！" : "城門被攻破了"}</h2>
-                {result.won ? (
-                  <>
-                    <div className="my-3 flex justify-center gap-1">
-                      {[1, 2, 3].map((i) => (
-                        <Star key={i} className={`h-9 w-9 ${i <= result.stars ? "fill-[#ffd66b] text-[#ffd66b]" : "text-[#ffd66b]/30"}`} />
-                      ))}
-                    </div>
-                    <p className="text-sm">城門還剩 {result.lives}／{hud?.maxLives ?? level.lives}。剩九成以上三星、一半以上兩星。每顆星都是 1 點天賦。</p>
-                  </>
-                ) : (
-                  <p className="my-3 text-sm">撐到第 {hud?.wave ?? 0} 波。試試在轉角蓋兵營擋路、早點升級法師塔對付重甲敵人，危急時用火雨和天雷；選關畫面的天賦樹也能幫忙。</p>
-                )}
-              </>
+              <h2 className={`text-2xl font-black ${result.won ? "text-[#ffe066]" : "text-[#ff8a80]"}`}>{result.won ? "守住了！" : "城門被攻破了"}</h2>
             )}
+            <div className="tabs mt-3" role="tablist">
+              <button type="button" role="tab" aria-selected={resultTab === "result"} className={`tab ${resultTab === "result" ? "tab-on" : ""}`} onClick={() => setResultTab("result")}>結果</button>
+              <button type="button" role="tab" aria-selected={resultTab === "report"} className={`tab ${resultTab === "report" ? "tab-on" : ""}`} onClick={() => setResultTab("report")}>戰報</button>
+            </div>
+            <div className="mt-3">
+              {resultTab === "report" ? (
+                <BattleReportView report={result.report} time={result.time} kills={result.kills} maxLives={hud?.maxLives ?? level.lives} />
+              ) : endless ? (
+                <p className="text-sm">無盡模式結束。最高紀錄會記在選關畫面上。</p>
+              ) : result.won ? (
+                <>
+                  <div className="mb-2 flex justify-center gap-1">
+                    {[1, 2, 3].map((i) => (
+                      <Star key={i} className={`h-9 w-9 ${i <= result.stars ? "fill-[#ffd66b] text-[#ffd66b]" : "text-[#ffd66b]/30"}`} />
+                    ))}
+                  </div>
+                  <p className="text-sm">城門還剩 {result.lives}／{hud?.maxLives ?? level.lives}。剩九成以上三星、一半以上兩星。每顆星都是 1 點天賦。</p>
+                </>
+              ) : (
+                <p className="text-sm">撐到第 {hud?.wave ?? 0} 波。試試在轉角蓋兵營擋路、早點升級法師塔對付重甲敵人，危急時用火雨和天雷；選關畫面的天賦樹也能幫忙。</p>
+              )}
+              {resultTab === "result" && result.unlocked.length > 0 && (
+                <div className="mt-3 flex flex-col gap-1.5">
+                  <span className="text-xs font-bold text-[#ffe9a8]">達成新成就</span>
+                  {result.unlocked.map((a, i) => (
+                    <div key={a.id} className="ach-new" style={{ animationDelay: `${0.15 * i}s` }}>
+                      <Trophy className="h-5 w-5 shrink-0 text-[#ffd66b]" />
+                      <span className="min-w-0">
+                        <b className="block text-sm">{a.name}</b>
+                        <span className="block text-xs opacity-80">{a.desc}</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="mt-4 flex gap-2">
               <button type="button" className="btn-gold flex-1" onClick={onRetry}><RotateCcw className="h-4 w-4" />再玩一次</button>
               <button type="button" className="btn-dark flex-1" onClick={onExit}><Home className="h-4 w-4" />回到選關</button>

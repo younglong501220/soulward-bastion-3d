@@ -7,11 +7,11 @@ import { LEVELS, type LevelDef } from "./game/data/levels";
 const loadBattle = () => import("./components/BattleScreen");
 const BattleScreen = lazy(() => loadBattle().then((m) => ({ default: m.BattleScreen })));
 
-import { loadProgress, loadSettings, saveSettings, saveTalents, type Progress, type Settings } from "./game/save";
+import { loadProgress, loadSettings, refreshAchievements, saveSettings, saveTalents, type Progress, type Settings } from "./game/save";
 
 export default function App() {
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
-  const [progress, setProgress] = useState<Progress>(() => loadProgress());
+  const [progress, setProgress] = useState<Progress>(() => refreshAchievements());
   const [level, setLevel] = useState<LevelDef | null>(null);
   const [endless, setEndless] = useState(false);
   const [battleKey, setBattleKey] = useState(0);

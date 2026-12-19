@@ -9,6 +9,37 @@ import { levelStats, MAX_MERGE_LEVEL, MAX_TOWER_LEVEL, SELL_RATIO, TOWERS, type 
 
 export const TILE = 2.2;
 
+/** 傷害來源（戰報用）：七種塔、英雄、法術（含民兵）、持續傷害（中毒、燃燒） */
+export type DmgSource = TowerKind | "hero" | "spell" | "dot";
+
+/** 一場戰鬥的戰報 */
+export interface BattleReport {
+  damage: Partial<Record<DmgSource, number>>;
+  killsByKind: Partial<Record<EnemyKind, number>>;
+  elitesKilled: number;
+  bossesKilled: EnemyKind[];
+  seen: EnemyKind[];
+  goldEarned: number;
+  goldSpent: number;
+  built: number;
+  upgrades: number;
+  merges: number;
+  branches: number;
+  sold: number;
+  spells: Partial<Record<SpellId, number>>;
+  heroSkills: number;
+  /** 每一波開始時的城門耐久（最後一格是結束時） */
+  livesByWave: number[];
+  /** 每一波漏掉的城門耐久 */
+  leaksByWave: number[];
+  /** 塔種類集合（蓋過的） */
+  towerKinds: TowerKind[];
+}
+
+export function emptyReport(): BattleReport {
+  return { damage: {}, killsByKind: {}, elitesKilled: 0, bossesKilled: [], seen: [], goldEarned: 0, goldSpent: 0, built: 0, upgrades: 0, merges: 0, branches: 0, sold: 0, spells: {}, heroSkills: 0, livesByWave: [], leaksByWave: [], towerKinds: [] };
+}
+
 export interface Vec2 {
   x: number;
   z: number;
@@ -240,6 +271,7 @@ export class Battle {
   time = 0;
   kills = 0;
   leaks = 0;
+  report: BattleReport = emptyReport();
 
   towers: Tower[] = [];
   enemies: Enemy[] = [];
@@ -389,6 +421,9 @@ export class Battle {
       return null;
     }
     this.gold -= lv1.cost;
+    this.report.goldSpent += lv1.cost;
+    this.report.built += 1;
+    if (!this.report.towerKinds.includes(kind)) this.report.towerKinds.push(kind);
     const tower: Tower = { id: this.nextId++, kind, level: 1, branch: null, c, r, x: p.x, z: p.z, cd: 0.3, spent: lv1.cost, aim: 0, kills: 0, rally, silenced: 0 };
     if (kind === "bagua") tower.cd = lv1.fireRate;
     this.towers.push(tower);
@@ -412,9 +447,14 @@ export class Battle {
       return false;
     }
     this.gold -= cost;
+    this.report.goldSpent += cost;
+    this.report.upgrades += 1;
     tower.spent += cost;
     tower.level += 1;
-    if (tower.level === 4) tower.branch = branch;
+    if (tower.level === 4) {
+      tower.branch = branch;
+      this.report.branches += 1;
+    }
     this.events.push({ t: "upgrade", tower });
     if (tower.kind === "barracks") this.syncSoldiers(tower, false);
     return true;
@@ -435,6 +475,7 @@ export class Battle {
     target.level += 1;
     target.spent += source.spent;
     target.kills += source.kills;
+    this.report.merges += 1;
     this.events.push({ t: "merge", tower: target, removed: source });
     if (target.kind === "barracks") this.syncSoldiers(target, false);
     return true;
@@ -451,6 +492,7 @@ export class Battle {
     this.towers.splice(idx, 1);
     this.removeSoldiersOf(tower);
     this.gold += refund;
+    this.report.sold += 1;
     this.events.push({ t: "sell", tower, refund });
   }
 
@@ -570,9 +612,10 @@ export class Battle {
     this.heroSkillCd = HERO.skillCooldown * this.mods.spellCd;
     h.swing = 0.6;
     this.events.push({ t: "heroSkill", x: h.x, z: h.z });
+    this.report.heroSkills += 1;
     for (const e of this.enemies) {
       if (e.dead || e.leaked) continue;
-      if ((e.x - h.x) ** 2 + (e.z - h.z) ** 2 <= HERO.skillRadius ** 2) this.damage(e, HERO.skillDamage * this.mods.hero, "true");
+      if ((e.x - h.x) ** 2 + (e.z - h.z) ** 2 <= HERO.skillRadius ** 2) this.damage(e, HERO.skillDamage * this.mods.hero, "true", 0, 0, "hero");
     }
     return true;
   }
@@ -682,7 +725,7 @@ export class Battle {
           if (d.atkCd <= 0) {
             d.atkCd = d.atkRate;
             d.swing = 0.35;
-            this.damage(target, Math.round(d.dmgMin + this.rng() * (d.dmgMax - d.dmgMin)), "physical", 0);
+            this.damage(target, Math.round(d.dmgMin + this.rng() * (d.dmgMax - d.dmgMin)), "physical", 0, 0, d.kind === "hero" ? "hero" : d.kind === "militia" ? "spell" : "barracks");
           }
         }
       } else {
@@ -766,9 +809,10 @@ export class Battle {
         return false;
       }
       this.events.push({ t: "thunder", points: targets.map((e) => ({ x: e.x, z: e.z })) });
-      for (const e of targets) this.damage(e, 160, "true");
+      for (const e of targets) this.damage(e, 160, "true", 0, 0, "spell");
     }
     this.spellCd[id] = def.cooldown * this.mods.spellCd;
+    this.report.spells[id] = (this.report.spells[id] ?? 0) + 1;
     this.events.push({ t: "spell", spell: id, x, z });
     return true;
   }
@@ -784,6 +828,7 @@ export class Battle {
     if (this.phase === "running" && this.nextWaveIn !== null) {
       early = Math.ceil(this.nextWaveIn) * 2;
       this.gold += early;
+      this.report.goldEarned += early;
     }
     this.startWave(early);
   }
@@ -820,6 +865,8 @@ export class Battle {
     this.phase = "running";
     this.wave += 1;
     this.bestWave = Math.max(this.bestWave, this.wave);
+    this.report.livesByWave.push(this.lives);
+    this.report.leaksByWave.push(0);
     const def: WaveDef = this.waveDef(this.wave);
     const weather = def.weather ?? "clear";
     if (weather !== this.weather) {
@@ -892,6 +939,7 @@ export class Battle {
       while (this.pendingRewards.length > 0 && this.pendingRewards[0].lastSpawnId < minAlive) {
         const r = this.pendingRewards.shift()!;
         this.gold += r.gold;
+        this.report.goldEarned += r.gold;
         this.events.push({ t: "waveReward", wave: r.wave, gold: r.gold });
       }
     }
@@ -899,12 +947,14 @@ export class Battle {
     if (this.lives <= 0) {
       this.lives = 0;
       this.phase = "lost";
+      this.report.livesByWave.push(0);
       this.nextWaveIn = null;
       this.events.push({ t: "defeat" });
       return;
     }
     if (this.wave >= this.totalWaves && this.waveSpawningDone && this.enemies.length === 0) {
       this.phase = "won";
+      this.report.livesByWave.push(this.lives);
       this.events.push({ t: "victory" });
     }
   }
@@ -912,6 +962,7 @@ export class Battle {
   private spawnEnemy(kind: EnemyKind, path: number, hpMult: number, elite: EliteKind | null = null): void {
     const def = ENEMIES[kind];
     const el = elite ? ELITES[elite] : null;
+    if (!this.report.seen.includes(kind)) this.report.seen.push(kind);
     const pi = Math.min(path, this.paths.length - 1);
     const pts = this.paths[pi];
     const hp = Math.round(def.hp * hpMult * this.level.hpScale * this.mods.enemyHp * (el ? el.hpMult : 1));
@@ -1069,7 +1120,7 @@ export class Battle {
         e.poisonTick += dt;
         if (e.poisonTick >= 0.5) {
           e.poisonTick = 0;
-          this.damage(e, e.poisonDps * 0.5, "true");
+          this.damage(e, e.poisonDps * 0.5, "true", 0, 0, "dot");
           if (e.dead) continue;
         }
       }
@@ -1123,6 +1174,8 @@ export class Battle {
         e.leaked = true;
         this.lives -= e.livesCost;
         this.leaks += 1;
+        const lw = this.report.leaksByWave;
+        if (lw.length) lw[lw.length - 1] += e.livesCost;
         this.events.push({ t: "leak", enemy: e });
       }
     }
@@ -1151,6 +1204,7 @@ export class Battle {
         tw.cd = lv.fireRate;
         const gold = Math.round((lv.income ?? 0) * this.mods.income);
         this.gold += gold;
+        this.report.goldEarned += gold;
         this.events.push({ t: "income", tower: tw, gold });
         if (lv.dmgMax > 0) {
           const hits = this.inRange(tw, range, true);
@@ -1364,7 +1418,7 @@ export class Battle {
         b.tick = 0;
         for (const e of this.enemies) {
           if (e.dead || e.leaked || e.def.flying) continue;
-          if ((e.x - b.x) ** 2 + (e.z - b.z) ** 2 <= b.r * b.r) this.damage(e, b.dps * 0.5, "true");
+          if ((e.x - b.x) ** 2 + (e.z - b.z) ** 2 <= b.r * b.r) this.damage(e, b.dps * 0.5, "true", 0, 0, "dot");
         }
       }
     }
@@ -1378,19 +1432,21 @@ export class Battle {
           this.events.push({ t: "meteor", x: m.x, z: m.z });
           for (const e of this.enemies) {
             if (e.dead || e.leaked || e.def.flying) continue;
-            if ((e.x - m.x) ** 2 + (e.z - m.z) ** 2 <= 2.2 * 2.2) this.damage(e, 110, "true");
+            if ((e.x - m.x) ** 2 + (e.z - m.z) ** 2 <= 2.2 * 2.2) this.damage(e, 110, "true", 0, 0, "spell");
           }
         }
       }
     }
   }
 
-  damage(e: Enemy, raw: number, type: DamageType, towerId = 0, pierce = 0): void {
+  damage(e: Enemy, raw: number, type: DamageType, towerId = 0, pierce = 0, src?: DmgSource): void {
     if (e.dead || e.leaked) return;
     let amount = raw;
     if (type === "physical") amount = raw * (1 - e.armor * (1 - pierce));
     else if (type === "magic") amount = raw * (1 - e.magicResist);
     amount = Math.max(1, Math.round(amount));
+    const source: DmgSource = src ?? this.towers.find((t) => t.id === towerId)?.kind ?? "dot";
+    this.report.damage[source] = (this.report.damage[source] ?? 0) + Math.min(amount, Math.max(0, e.hp));
     e.hp -= amount;
     e.hitFlash = 0.15;
     this.events.push({ t: "damage", enemy: e, amount, dmgType: type });
@@ -1398,6 +1454,11 @@ export class Battle {
       e.dead = true;
       this.gold += e.reward;
       this.kills += 1;
+      const rp = this.report;
+      rp.goldEarned += e.reward;
+      rp.killsByKind[e.kind] = (rp.killsByKind[e.kind] ?? 0) + 1;
+      if (e.elite) rp.elitesKilled += 1;
+      if (e.def.boss) rp.bossesKilled.push(e.kind);
       if (e.blockedBy) {
         const d = this.defenders.find((x) => x.id === e.blockedBy);
         if (d && d.targetId === e.id) d.targetId = 0;

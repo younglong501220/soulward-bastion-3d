@@ -1,9 +1,13 @@
-import { Infinity as InfinityIcon, Lock, Minus, Music, Play, Plus, RotateCcw, Sparkles, Star, Swords, Volume2, VolumeX, X } from "lucide-react";
-import { useState } from "react";
+import { BookOpen, Infinity as InfinityIcon, Lock, Trophy, Minus, Music, Play, Plus, RotateCcw, Sparkles, Star, Swords, Volume2, VolumeX, X } from "lucide-react";
+import { lazy, Suspense, useState } from "react";
 import { CHAPTER_NAMES, previousLevel, type LevelDef } from "../game/data/levels";
 import { DIFFICULTIES, DIFFICULTY_ORDER, TALENTS, TALENT_ORDER, talentPoints, talentSpent, type TalentId, type TalentRanks } from "../game/data/meta";
 import type { Progress, Settings } from "../game/save";
 import { MusicPanel } from "./MusicPanel";
+import { AchievementsModal } from "./AchievementsModal";
+import { ACHIEVEMENTS } from "../game/data/achievements";
+// 圖鑑要用 3D 拍縮圖，等打開時才載入
+const CodexModal = lazy(() => import("./CodexModal"));
 
 interface Props {
   levels: LevelDef[];
@@ -18,6 +22,9 @@ export function TitleScreen({ levels, progress, settings, onSettings, onStart, o
   const chapters = [1, 2, 3, 4] as const;
   const [showTalents, setShowTalents] = useState(false);
   const [showMusic, setShowMusic] = useState(false);
+  const [showCodex, setShowCodex] = useState(false);
+  const [showAch, setShowAch] = useState(false);
+  const achDone = ACHIEVEMENTS.filter((a) => progress.achievements[a.id]).length;
   const points = talentPoints(progress.stars);
   const left = points - talentSpent(progress.talents);
   const unlocked = (lv: LevelDef) => {
@@ -72,10 +79,20 @@ export function TitleScreen({ levels, progress, settings, onSettings, onStart, o
             </div>
             <span className="text-xs opacity-75">{DIFFICULTIES[settings.difficulty].desc}</span>
           </div>
-          <button type="button" className="btn-gold" onClick={() => setShowTalents(true)}>
-            <Sparkles className="h-4 w-4" />
-            天賦樹{left > 0 ? `（還有 ${left} 點）` : ""}
-          </button>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" className="btn-gold" onClick={() => setShowTalents(true)}>
+              <Sparkles className="h-4 w-4" />
+              天賦樹{left > 0 ? `（還有 ${left} 點）` : ""}
+            </button>
+            <button type="button" className="btn-dark" onClick={() => setShowCodex(true)}>
+              <BookOpen className="h-4 w-4" />
+              圖鑑
+            </button>
+            <button type="button" className="btn-dark" onClick={() => setShowAch(true)}>
+              <Trophy className="h-4 w-4" />
+              成就 {achDone}/{ACHIEVEMENTS.length}
+            </button>
+          </div>
         </section>
 
         {chapters.map((ch) => (
@@ -131,10 +148,16 @@ export function TitleScreen({ levels, progress, settings, onSettings, onStart, o
             </div>
           </section>
         ))}
-        <p className="pb-4 text-center text-xs text-[#f3ead2]/60">開發中版本 · 第三階段：四章 12 關、18 種敵人、天賦樹、難度與無盡模式</p>
+        <p className="pb-4 text-center text-xs text-[#f3ead2]/60">開發中版本 · 第四階段：背景音樂、圖鑑、26 個成就、戰報、新手教學</p>
       </div>
 
       {showTalents && <TalentModal points={points} talents={progress.talents} onChange={onTalents} onClose={() => setShowTalents(false)} />}
+      {showAch && <AchievementsModal progress={progress} onClose={() => setShowAch(false)} />}
+      {showCodex && (
+        <Suspense fallback={<div className="modal-back"><div className="panel modal-card text-sm">打開圖鑑中…</div></div>}>
+          <CodexModal progress={progress} onClose={() => setShowCodex(false)} />
+        </Suspense>
+      )}
       {showMusic && <MusicPanel settings={settings} onSettings={onSettings} onClose={() => setShowMusic(false)} />}
     </main>
   );
