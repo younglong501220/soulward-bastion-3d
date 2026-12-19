@@ -5,10 +5,14 @@ import { starsFor, type LevelDef } from "../game/data/levels";
 import { TOWER_ORDER, TOWERS, type TowerKind } from "../game/data/towers";
 import { SPELL_ORDER, type SpellId } from "../game/data/spells";
 import { BattleView, type HudSnapshot } from "../game/render/BattleView";
-import { recordResult, saveSettings, type Progress, type Settings } from "../game/save";
+import { recordEndless, recordResult, saveSettings, type Progress, type Settings } from "../game/save";
+import type { TalentRanks } from "../game/data/meta";
+import { WEATHER_TEXT } from "../game/data/meta";
 
 interface Props {
   level: LevelDef;
+  endless: boolean;
+  talents: TalentRanks;
   settings: Settings;
   onSettings: (patch: Partial<Settings>) => void;
   onExit: () => void;
@@ -42,12 +46,12 @@ const SPELL_ICON: Record<SpellId, typeof Crosshair> = {
 
 const SPELL_KEYS: Record<string, SpellId> = { z: "reinforce", c: "meteor", v: "freeze", b: "heal", n: "judge" };
 
-export function BattleScreen({ level, settings, onSettings, onExit, onRetry, onProgress }: Props) {
+export function BattleScreen({ level, endless, talents, settings, onSettings, onExit, onRetry, onProgress }: Props) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<BattleView | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [result, setResult] = useState<{ won: boolean; stars: number; lives: number } | null>(null);
+  const [result, setResult] = useState<{ won: boolean; stars: number; lives: number; wave: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState(!settings.seenIntro);
   const toastId = useRef(0);
@@ -63,22 +67,30 @@ export function BattleScreen({ level, settings, onSettings, onExit, onRetry, onP
     if (!el) return;
     let view: BattleView | null = null;
     try {
-      view = new BattleView(el, level, settings.speed, {
-        onHud: setHud,
-        onToast: pushToast,
-        onResult: (won, lives, maxLives) => {
-          const stars = won ? starsFor(lives, maxLives) : 0;
-          if (won) onProgress(recordResult(level.id, stars, lives));
-          window.setTimeout(() => setResult({ won, stars, lives }), 900);
+      view = new BattleView(
+        el,
+        level,
+        settings.speed,
+        {
+          onHud: setHud,
+          onToast: pushToast,
+          onResult: (won, lives, maxLives) => {
+            const wave = viewRef.current?.battle.bestWave ?? 0;
+            const stars = won ? starsFor(lives, maxLives) : 0;
+            if (won) onProgress(recordResult(level.id, stars, lives, settings.difficulty));
+            if (endless) onProgress(recordEndless(level.id, wave));
+            window.setTimeout(() => setResult({ won, stars, lives, wave }), 900);
+          },
+          onWebglError: setError,
         },
-        onWebglError: setError,
-      });
+        { difficulty: settings.difficulty, talents, endless },
+      );
       viewRef.current = view;
       if (import.meta.env.VITE_TEST === "1") (window as unknown as { __view: BattleView }).__view = view;
     } catch (err) {
       setError(err instanceof Error ? err.message : "開不了 3D 畫面。");
     }
-    pushToast(`${level.subtitle}「${level.name}」：先蓋塔，準備好再按「開始第 1 波」。`);
+    pushToast(endless ? `「${level.name}」無盡模式：打完原本的波次後會一直出怪，看你能撐幾波。` : `${level.subtitle}「${level.name}」：先蓋塔，準備好再按「開始第 1 波」。`);
 
     const unmountPause = gamePause.mount({
       keys: ["p", "P"],
@@ -158,7 +170,12 @@ export function BattleScreen({ level, settings, onSettings, onExit, onRetry, onP
             <div className="panel pointer-events-auto flex items-center gap-3 px-3 py-1.5 sm:gap-4 sm:px-4 sm:py-2">
               <Stat icon={<Heart className="h-4 w-4 fill-[#ff6b6b] text-[#ff6b6b]" />} label="城門" value={`${hud.lives}/${hud.maxLives}`} />
               <Stat icon={<Coins className="h-4 w-4 text-[#ffd66b]" />} label="金幣" value={String(hud.gold)} />
-              <Stat icon={<Flag className="h-4 w-4 text-[#9fd7ff]" />} label="波次" value={`${hud.wave}/${hud.totalWaves}`} />
+              <Stat icon={<Flag className="h-4 w-4 text-[#9fd7ff]" />} label={hud.endless ? "無盡波次" : "波次"} value={hud.endless ? `${hud.wave}` : `${hud.wave}/${hud.totalWaves}`} />
+              {hud.weather !== "clear" && (
+                <span className={`weather-badge weather-${hud.weather}`} title={WEATHER_TEXT[hud.weather].desc}>
+                  {WEATHER_TEXT[hud.weather].name}
+                </span>
+              )}
             </div>
             <div className="pointer-events-auto flex gap-1.5">
               <button type="button" className="hud-btn" onClick={cycleSpeed} title="遊戲速度" aria-label="切換遊戲速度">
@@ -185,6 +202,15 @@ export function BattleScreen({ level, settings, onSettings, onExit, onRetry, onP
               </button>
             </div>
           </div>
+
+          {hud.boss && (
+            <div className="boss-bar pointer-events-none" aria-label={`首領 ${hud.boss.name}`}>
+              <div className="boss-name">{hud.boss.name}{hud.boss.enraged ? "（暴怒）" : ""}</div>
+              <div className="boss-track">
+                <div className="boss-fill" style={{ width: `${(hud.boss.hp / hud.boss.maxHp) * 100}%` }} />
+              </div>
+            </div>
+          )}
 
           {/* 訊息 */}
           <div className="toast-stack pointer-events-none">
@@ -344,6 +370,8 @@ export function BattleScreen({ level, settings, onSettings, onExit, onRetry, onP
               <li><b>英雄：</b>點英雄（或左邊的盾牌、H 鍵），再點地圖，他就走過去守那裡；劍的按鈕（R）放「聖光橫斬」。</li>
               <li><b>法術：</b>左邊五個按鈕。援軍和火雨要再點地圖選位置；冰凍、修城門、天雷按了就放。</li>
               <li><b>出兵：</b>準備好按「開始第 1 波」；倒數中提早出兵有獎金。</li>
+              <li><b>精英和首領：</b>名字前面有「鐵甲、迅捷、狂暴、巨大」的是精英，腳下有一圈光；首領出現時上方會有血條。</li>
+              <li><b>天氣：</b>濃霧時所有塔射程 -20%，血月時敵人快 30%，左上角會顯示。</li>
               <li><b>鏡頭（電腦）：</b>左鍵拖曳旋轉、右鍵拖曳移動、滾輪縮放；右上角有左轉、右轉、回到全景的按鈕，或按 Q／E。</li>
               <li><b>鏡頭（手機）：</b>一指拖曳移動、兩指縮放和旋轉。</li>
               <li><b>快捷鍵：</b>1～7 選塔、U／I 升級（分支）、M 合體、F 集合點、X 賣掉、H 英雄、R 技能、Z／C／V／B／N 法術、空白鍵出兵、P 暫停、Esc 取消。</li>
@@ -356,18 +384,27 @@ export function BattleScreen({ level, settings, onSettings, onExit, onRetry, onP
       {result && (
         <div className="modal-back">
           <div className="panel modal-card text-center">
-            <h2 className={`text-2xl font-black ${result.won ? "text-[#ffe066]" : "text-[#ff8a80]"}`}>{result.won ? "守住了！" : "城門被攻破了"}</h2>
-            {result.won ? (
+            {endless ? (
               <>
-                <div className="my-3 flex justify-center gap-1">
-                  {[1, 2, 3].map((i) => (
-                    <Star key={i} className={`h-9 w-9 ${i <= result.stars ? "fill-[#ffd66b] text-[#ffd66b]" : "text-[#ffd66b]/30"}`} />
-                  ))}
-                </div>
-                <p className="text-sm">城門還剩 {result.lives}／{level.lives}。剩 18 以上三星、10 以上兩星。</p>
+                <h2 className="text-2xl font-black text-[#ffe066]">撐到第 {result.wave} 波！</h2>
+                <p className="my-3 text-sm">無盡模式結束。最高紀錄會記在選關畫面上。</p>
               </>
             ) : (
-              <p className="my-3 text-sm">撐到第 {hud?.wave ?? 0} 波。試試在轉角蓋兵營擋路、早點升級法師塔對付黑鐵騎士，危急時用火雨和天雷。</p>
+              <>
+                <h2 className={`text-2xl font-black ${result.won ? "text-[#ffe066]" : "text-[#ff8a80]"}`}>{result.won ? "守住了！" : "城門被攻破了"}</h2>
+                {result.won ? (
+                  <>
+                    <div className="my-3 flex justify-center gap-1">
+                      {[1, 2, 3].map((i) => (
+                        <Star key={i} className={`h-9 w-9 ${i <= result.stars ? "fill-[#ffd66b] text-[#ffd66b]" : "text-[#ffd66b]/30"}`} />
+                      ))}
+                    </div>
+                    <p className="text-sm">城門還剩 {result.lives}／{hud?.maxLives ?? level.lives}。剩九成以上三星、一半以上兩星。每顆星都是 1 點天賦。</p>
+                  </>
+                ) : (
+                  <p className="my-3 text-sm">撐到第 {hud?.wave ?? 0} 波。試試在轉角蓋兵營擋路、早點升級法師塔對付重甲敵人，危急時用火雨和天雷；選關畫面的天賦樹也能幫忙。</p>
+                )}
+              </>
             )}
             <div className="mt-4 flex gap-2">
               <button type="button" className="btn-gold flex-1" onClick={onRetry}><RotateCcw className="h-4 w-4" />再玩一次</button>

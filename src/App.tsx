@@ -6,12 +6,13 @@ import { LEVELS, type LevelDef } from "./game/data/levels";
 const loadBattle = () => import("./components/BattleScreen");
 const BattleScreen = lazy(() => loadBattle().then((m) => ({ default: m.BattleScreen })));
 
-import { loadProgress, loadSettings, saveSettings, type Progress, type Settings } from "./game/save";
+import { loadProgress, loadSettings, saveSettings, saveTalents, type Progress, type Settings } from "./game/save";
 
 export default function App() {
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [progress, setProgress] = useState<Progress>(() => loadProgress());
   const [level, setLevel] = useState<LevelDef | null>(null);
+  const [endless, setEndless] = useState(false);
   const [battleKey, setBattleKey] = useState(0);
 
   useEffect(() => {
@@ -40,6 +41,8 @@ export default function App() {
       <BattleScreen
         key={battleKey}
         level={level}
+        endless={endless}
+        talents={progress.talents}
         settings={settings}
         onSettings={updateSettings}
         onExit={() => {
@@ -59,11 +62,13 @@ export default function App() {
       progress={progress}
       settings={settings}
       onSettings={updateSettings}
-      onStart={(lv) => {
+      onStart={(lv, isEndless) => {
         sound.unlock();
         setBattleKey((k) => k + 1);
+        setEndless(isEndless);
         setLevel(lv);
       }}
+      onTalents={(t) => setProgress(saveTalents(t))}
     />
   );
 }

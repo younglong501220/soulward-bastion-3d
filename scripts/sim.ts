@@ -8,12 +8,24 @@ function seeded(seed: number) {
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
 
-const level = { ...LEVELS[0], hpScale: Number(process.env.HP ?? LEVELS[0].hpScale) };
+// LEVEL=關卡編號（0 起）或 id；DIFF=easy/normal/hard；HP=覆蓋血量倍率
+const base = LEVELS.find((l) => l.id === process.env.LEVEL) ?? LEVELS[Number(process.env.LEVEL ?? 0)];
+const level = { ...base, hpScale: Number(process.env.HP ?? base.hpScale) };
+const difficulty = (process.env.DIFF ?? "normal") as "easy" | "normal" | "hard";
 const randomSpots = process.env.RAND === '1';
 const mix: TowerKind[] = (process.argv[2] ?? "archer,barracks,mage,cannon,frost,general,archer,mage").split(",") as TowerKind[];
 const results: string[] = [];
 for (let seed = 1; seed <= 5; seed++) {
-  const b = new Battle(level, seeded(seed));
+  const tal = Number(process.env.TAL ?? 0);
+  const ids = ["treasury", "walls", "marksman", "arcane", "garrison", "hero", "sorcery", "fortune"] as const;
+  const talents: Record<string, number> = {};
+  if (tal) ids.forEach((id) => (talents[id] = tal));
+  // AUTO=1：照「前面每關平均拿 2.4 顆星」估計玩家到這一關時的天賦點數
+  if (process.env.AUTO) {
+    let pts = Math.round(LEVELS.indexOf(base) * 2.4);
+    for (let r = 0; r < 3 && pts > 0; r++) for (const id of ids) if (pts > 0) { talents[id] = (talents[id] ?? 0) + 1; pts--; }
+  }
+  const b = new Battle(level, { difficulty, endless: process.env.ENDLESS === "1", talents }, seeded(seed));
   // 每個空地格算它的射程內有多少路格，挑最好的位置
   const spots: Array<{ c: number; r: number; score: number }> = [];
   for (let r = 0; r < b.rows; r++)
@@ -31,7 +43,7 @@ for (let seed = 1; seed <= 5; seed++) {
   b.callNextWave();
   const dt = 1 / 30;
   let guard = 0;
-  while (b.phase === "running" && guard++ < 30 * 60 * 15) {
+  while (b.phase === "running" && guard++ < 30 * 60 * 30) {
     // 策略：先蓋到 mix 用完，再升級最低級的塔
     if (built < mix.length) {
       const kind = mix[built];
@@ -53,9 +65,12 @@ for (let seed = 1; seed <= 5; seed++) {
       }
     }
     b.step(dt);
-    b.drainEvents();
+    for (const ev of b.drainEvents()) {
+      if (process.env.DBGW && seed === 1 && ev.t === "leak") console.log("  leak w" + b.wave, ev.enemy.kind, ev.enemy.elite ?? "", "path", ev.enemy.path, "lives", b.lives, "towers", b.towers.map((t) => t.kind.slice(0, 2) + t.level).join(" "));
+    }
   }
+  if (process.env.DBG) console.log(b.time.toFixed(0), b.enemies.length, JSON.stringify(b.enemies.slice(0,5).map(e=>[e.kind,Math.round(e.hp),e.blockedBy,e.stunTimer.toFixed(1),e.slowTimer.toFixed(1),e.slowFactor,e.seg, Math.round(e.dist)])));
   results.push(`seed ${seed}: ${b.phase} wave ${b.wave}/${b.totalWaves} lives ${b.lives}/${b.maxLives} towers ${b.towers.map((t) => t.kind.slice(0,2) + t.level).join(" ")} heroDead ${b.hero.dead} gold ${b.gold} t=${b.time.toFixed(0)}s`);
 }
-console.log(mix.join(","));
+console.log(level.id, difficulty, "hp", level.hpScale, mix.join(","));
 console.log(results.join("\n"));

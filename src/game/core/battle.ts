@@ -1,8 +1,9 @@
 // 戰鬥邏輯（不碰 3D 畫面）：塔、敵人、士兵與英雄、子彈、法術、波次、金幣與城門耐久。
 // 3D 畫面每一格讀這裡的狀態來擺模型，並用 events 播特效與音效。
 // 這樣拆開也能在電腦上直接跑整關模擬來調整數值（scripts/sim.ts）。
-import { ENEMIES, type EnemyDef, type EnemyKind } from "../data/enemies";
-import type { LevelDef, WaveDef } from "../data/levels";
+import { CHAPTER_BOSS, CHAPTER_ENEMIES, ELITES, ELITE_ORDER, ENEMIES, type EliteKind, type EnemyDef, type EnemyKind } from "../data/enemies";
+import type { LevelDef, WaveDef, WaveGroup } from "../data/levels";
+import { WEATHER_TEXT, makeMods, type BattleMods, type BattleOptions, type Weather } from "../data/meta";
 import { HERO, MILITIA, SPELLS, type SpellId } from "../data/spells";
 import { levelStats, MAX_MERGE_LEVEL, MAX_TOWER_LEVEL, SELL_RATIO, TOWERS, type DamageType, type SoldierStats, type TowerKind, type TowerLevel } from "../data/towers";
 
@@ -29,6 +30,8 @@ export interface Tower {
   kills: number;
   /** 兵營的集合點 */
   rally: Vec2 | null;
+  /** 被震波打到，停火剩幾秒 */
+  silenced: number;
 }
 
 export interface Enemy {
@@ -56,6 +59,26 @@ export interface Enemy {
   dead: boolean;
   leaked: boolean;
   hitFlash: number;
+  /** 精英詞綴 */
+  elite: EliteKind | null;
+  /** 這一隻實際的數值（套上難度、精英之後） */
+  speed: number;
+  armor: number;
+  magicResist: number;
+  atk: number;
+  reward: number;
+  livesCost: number;
+  /** 模型放大倍率（巨大精英） */
+  scale: number;
+  /** 特殊能力倒數 */
+  abilityCd: number;
+  enraged: boolean;
+  /** 被鬼新娘加速（每格重算） */
+  hasted: boolean;
+  /** 剛被暈過，這段時間內不會再被暈（避免一直被暈住） */
+  stunImmune: number;
+  /** 天魔王輪到第幾招 */
+  abilityStep: number;
 }
 
 export type DefenderKind = "soldier" | "hero" | "militia";
@@ -90,6 +113,8 @@ export interface Defender {
   ordered: boolean;
   /** 塔的等級變化時用來換外觀 */
   look: string;
+  /** 被巨像踏暈剩幾秒 */
+  stunned: number;
 }
 
 export type ProjectileKind = "arrow" | "orb" | "shell";
@@ -157,7 +182,14 @@ export type BattleEvent =
   | { t: "waveReward"; wave: number; gold: number }
   | { t: "victory" }
   | { t: "defeat" }
-  | { t: "toast"; text: string; alert?: boolean };
+  | { t: "toast"; text: string; alert?: boolean }
+  | { t: "curse"; enemy: Enemy; def: Defender }
+  | { t: "stomp"; enemy: Enemy; r: number }
+  | { t: "shock"; enemy: Enemy; r: number }
+  | { t: "dodge"; enemy: Enemy }
+  | { t: "enrage"; enemy: Enemy }
+  | { t: "weather"; weather: Weather }
+  | { t: "boss"; enemy: Enemy };
 
 export type Phase = "ready" | "running" | "won" | "lost";
 
@@ -166,6 +198,7 @@ interface SpawnTicket {
   kind: EnemyKind;
   path: number;
   hpMult: number;
+  elite: EliteKind | null;
 }
 
 /** 下一波倒數秒數 */
@@ -195,7 +228,13 @@ export class Battle {
   phase: Phase = "ready";
   /** 已開始的波數（0 = 還沒開戰） */
   wave = 0;
+  /** 無盡模式是 Infinity */
   readonly totalWaves: number;
+  readonly endless: boolean;
+  readonly mods: BattleMods;
+  weather: Weather = "clear";
+  /** 這一關最高打到第幾波（無盡模式記錄用） */
+  bestWave = 0;
   /** 下一波倒數；null = 不倒數（開戰前、最後一波已出完） */
   nextWaveIn: number | null = null;
   time = 0;
@@ -222,15 +261,17 @@ export class Battle {
   private nextId = 1;
   private rng: () => number;
 
-  constructor(level: LevelDef, rng: () => number = Math.random) {
+  constructor(level: LevelDef, opts: BattleOptions = {}, rng: () => number = Math.random) {
     this.level = level;
     this.cols = level.cols;
     this.rows = level.rows;
     this.rng = rng;
-    this.gold = level.startGold;
-    this.lives = level.lives;
-    this.maxLives = level.lives;
-    this.totalWaves = level.waves.length;
+    this.mods = makeMods(opts);
+    this.endless = !!opts.endless;
+    this.gold = Math.max(100, level.startGold + this.mods.startGold);
+    this.lives = level.lives + this.mods.lives;
+    this.maxLives = this.lives;
+    this.totalWaves = this.endless ? Infinity : level.waves.length;
 
     this.grid = new Uint8Array(this.cols * this.rows);
     for (const pts of level.paths) {
@@ -279,7 +320,7 @@ export class Battle {
     this.heroHome = this.pointAlong(0, this.pathLengths[0] - TILE * 3.2);
     const last = main[main.length - 1];
     this.hero = this.makeDefender("hero", 0, 0, this.heroHome, {
-      count: 1, hp: HERO.maxHp, dmgMin: HERO.dmgMin, dmgMax: HERO.dmgMax, armor: HERO.armor, atkRate: HERO.atkRate, regen: HERO.regen, respawn: HERO.respawn,
+      count: 1, hp: Math.round(HERO.maxHp * this.mods.hero), dmgMin: Math.round(HERO.dmgMin * this.mods.hero), dmgMax: Math.round(HERO.dmgMax * this.mods.hero), armor: HERO.armor, atkRate: HERO.atkRate, regen: HERO.regen, respawn: HERO.respawn,
     });
     this.hero.facing = Math.atan2(main[0].x - last.x, main[0].z - last.z);
     this.defenders.push(this.hero);
@@ -348,7 +389,7 @@ export class Battle {
       return null;
     }
     this.gold -= lv1.cost;
-    const tower: Tower = { id: this.nextId++, kind, level: 1, branch: null, c, r, x: p.x, z: p.z, cd: 0.3, spent: lv1.cost, aim: 0, kills: 0, rally };
+    const tower: Tower = { id: this.nextId++, kind, level: 1, branch: null, c, r, x: p.x, z: p.z, cd: 0.3, spent: lv1.cost, aim: 0, kills: 0, rally, silenced: 0 };
     if (kind === "bagua") tower.cd = lv1.fireRate;
     this.towers.push(tower);
     this.events.push({ t: "build", tower });
@@ -461,12 +502,14 @@ export class Battle {
       moving: false,
       ordered: false,
       look,
+      stunned: 0,
     };
   }
 
   /** 兵營蓋好或升級：補齊士兵、換上新的數值 */
   private syncSoldiers(tower: Tower, fresh: boolean): void {
-    const st = this.stats(tower).soldiers!;
+    const base = this.stats(tower).soldiers!;
+    const st = { ...base, hp: Math.round(base.hp * this.mods.soldierHp) };
     const rally = tower.rally ?? { x: tower.x, z: tower.z };
     const look = `${tower.level}-${tower.branch ?? ""}`;
     const mine = this.defenders.filter((d) => d.towerId === tower.id);
@@ -524,12 +567,12 @@ export class Battle {
   castHeroSkill(): boolean {
     const h = this.hero;
     if (this.phase !== "running" || h.dead || this.heroSkillCd > 0) return false;
-    this.heroSkillCd = HERO.skillCooldown;
+    this.heroSkillCd = HERO.skillCooldown * this.mods.spellCd;
     h.swing = 0.6;
     this.events.push({ t: "heroSkill", x: h.x, z: h.z });
     for (const e of this.enemies) {
       if (e.dead || e.leaked) continue;
-      if ((e.x - h.x) ** 2 + (e.z - h.z) ** 2 <= HERO.skillRadius ** 2) this.damage(e, HERO.skillDamage, "true");
+      if ((e.x - h.x) ** 2 + (e.z - h.z) ** 2 <= HERO.skillRadius ** 2) this.damage(e, HERO.skillDamage * this.mods.hero, "true");
     }
     return true;
   }
@@ -584,6 +627,13 @@ export class Battle {
           this.events.push({ t: "defRemove", def: d });
           continue;
         }
+      }
+
+      // 被巨像踏暈：站著不動
+      if (d.stunned > 0) {
+        d.stunned -= dt;
+        d.moving = false;
+        continue;
       }
 
       // 英雄照玩家的指令走路時，不理敵人
@@ -718,7 +768,7 @@ export class Battle {
       this.events.push({ t: "thunder", points: targets.map((e) => ({ x: e.x, z: e.z })) });
       for (const e of targets) this.damage(e, 160, "true");
     }
-    this.spellCd[id] = def.cooldown;
+    this.spellCd[id] = def.cooldown * this.mods.spellCd;
     this.events.push({ t: "spell", spell: id, x, z });
     return true;
   }
@@ -738,14 +788,51 @@ export class Battle {
     this.startWave(early);
   }
 
+  /** 第 n 波（從 1 起）的內容；無盡模式打完關卡原本的波次後自動產生 */
+  waveDef(n: number): WaveDef {
+    if (n <= this.level.waves.length) return this.level.waves[n - 1];
+    return this.endlessWave(n);
+  }
+
+  /** 無盡模式：照這一章的敵人隨機組一波，越後面越多、越硬，每 5 波一隻首領 */
+  private endlessWave(n: number): WaveDef {
+    const ch = this.level.chapter;
+    const pool = CHAPTER_ENEMIES[ch];
+    const extra = n - this.level.waves.length;
+    const hpMult = 1.1 * Math.pow(1.13, extra);
+    const groups: WaveGroup[] = [];
+    const nGroups = 2 + Math.min(3, Math.floor(extra / 3));
+    for (let i = 0; i < nGroups; i++) {
+      const kind = pool[Math.floor(this.rng() * pool.length)];
+      const def = ENEMIES[kind];
+      const cheap = def.hp < 150;
+      const count = Math.round((cheap ? 8 : 3) + extra * (cheap ? 0.8 : 0.35));
+      const elite = this.rng() < 0.2 + extra * 0.02 ? ELITE_ORDER[Math.floor(this.rng() * ELITE_ORDER.length)] : undefined;
+      groups.push({ kind, count, interval: cheap ? 0.6 : 1.6, delay: i * 3, path: Math.floor(this.rng() * this.paths.length), hpMult, elite });
+    }
+    if (extra % 5 === 0) groups.push({ kind: CHAPTER_BOSS[ch], count: 1 + Math.floor(extra / 15), interval: 6, delay: 2, hpMult: 1 + extra * 0.08 });
+    const weathers: Weather[] = ["clear", "clear", "fog", "bloodmoon"];
+    const weather = ch === 1 ? "clear" : weathers[Math.floor(this.rng() * weathers.length)];
+    return { reward: 120 + extra * 12, tip: extra % 5 === 0 ? "無盡模式：首領帶隊進攻！" : `無盡模式第 ${n} 波。`, groups, weather };
+  }
+
   private startWave(early: number): void {
     this.phase = "running";
     this.wave += 1;
-    const def: WaveDef = this.level.waves[this.wave - 1];
+    this.bestWave = Math.max(this.bestWave, this.wave);
+    const def: WaveDef = this.waveDef(this.wave);
+    const weather = def.weather ?? "clear";
+    if (weather !== this.weather) {
+      this.weather = weather;
+      this.events.push({ t: "weather", weather });
+    }
     // 獎金在這一波出完、場上屬於這一波的敵人清空後發
     for (const g of def.groups) {
       for (let i = 0; i < g.count; i++) {
-        this.spawnQueue.push({ at: this.waveClock + g.delay + i * g.interval, kind: g.kind, path: g.path ?? 0, hpMult: g.hpMult ?? 1 });
+        // 難度：普通和困難會隨機冒出精英
+        let elite: EliteKind | null = g.elite ?? null;
+        if (!elite && !ENEMIES[g.kind].boss && this.wave > 2 && this.rng() < this.mods.eliteChance) elite = ELITE_ORDER[Math.floor(this.rng() * ELITE_ORDER.length)];
+        this.spawnQueue.push({ at: this.waveClock + g.delay + i * g.interval, kind: g.kind, path: g.path ?? 0, hpMult: g.hpMult ?? 1, elite });
       }
     }
     this.spawnQueue.sort((a, b) => a.at - b.at);
@@ -766,11 +853,11 @@ export class Battle {
     // 出怪
     while (this.spawnQueue.length > 0 && this.spawnQueue[0].at <= this.waveClock) {
       const s = this.spawnQueue.shift()!;
-      this.spawnEnemy(s.kind, s.path, s.hpMult);
+      this.spawnEnemy(s.kind, s.path, s.hpMult, s.elite);
     }
     if (!this.waveSpawningDone && this.spawnQueue.length === 0) {
       this.waveSpawningDone = true;
-      const def = this.level.waves[this.wave - 1];
+      const def = this.waveDef(this.wave);
       this.pendingRewards.push({ wave: this.wave, gold: def.reward, lastSpawnId: this.nextId - 1 });
       if (this.wave < this.totalWaves) this.nextWaveIn = NEXT_WAVE_COUNTDOWN;
     }
@@ -779,6 +866,7 @@ export class Battle {
       if (this.nextWaveIn <= 0) this.startWave(0);
     }
 
+    this.updateAbilities(dt);
     this.updateEnemies(dt);
     this.updateDefenders(dt);
     this.updateTowers(dt);
@@ -821,11 +909,12 @@ export class Battle {
     }
   }
 
-  private spawnEnemy(kind: EnemyKind, path: number, hpMult: number): void {
+  private spawnEnemy(kind: EnemyKind, path: number, hpMult: number, elite: EliteKind | null = null): void {
     const def = ENEMIES[kind];
+    const el = elite ? ELITES[elite] : null;
     const pi = Math.min(path, this.paths.length - 1);
     const pts = this.paths[pi];
-    const hp = Math.round(def.hp * hpMult * this.level.hpScale);
+    const hp = Math.round(def.hp * hpMult * this.level.hpScale * this.mods.enemyHp * (el ? el.hpMult : 1));
     const e: Enemy = {
       id: this.nextId++,
       kind,
@@ -849,9 +938,87 @@ export class Battle {
       dead: false,
       leaked: false,
       hitFlash: 0,
+      elite,
+      speed: def.speed * this.mods.enemySpeed * (el ? el.speedMult : 1),
+      armor: Math.min(0.85, def.armor + (el ? el.armorBonus : 0)),
+      magicResist: def.magicResist,
+      atk: def.atk * (el ? el.atkMult : 1) * Math.sqrt(Math.max(1, hpMult)),
+      reward: Math.round(def.reward * this.mods.reward * (el ? el.rewardMult : 1)),
+      livesCost: def.livesCost + (el ? el.livesBonus : 0),
+      scale: el ? el.scale : 1,
+      abilityCd: def.ability === "stomp" || def.ability === "overlord" ? 5 : def.ability === "shock" ? 4 : 2.5,
+      abilityStep: 0,
+      enraged: false,
+      hasted: false,
+      stunImmune: 0,
     };
     this.enemies.push(e);
     this.events.push({ t: "spawn", enemy: e });
+    if (def.boss) this.events.push({ t: "boss", enemy: e });
+  }
+
+  /** 敵人的特殊能力：咒術師的黑火、巨像重踏、鬼王暴怒、鬼新娘加速、牛頭震波 */
+  private updateAbilities(dt: number): void {
+    for (const e of this.enemies) e.hasted = false;
+    for (const e of this.enemies) {
+      if (e.dead || e.leaked) continue;
+      const ab = e.def.ability;
+      if (!ab || ab === "dodge" || ab === "deathburst") continue;
+      if (ab === "haste") {
+        for (const o of this.enemies) {
+          if (o !== e && !o.dead && (o.x - e.x) ** 2 + (o.z - e.z) ** 2 <= 3 * TILE * (3 * TILE)) o.hasted = true;
+        }
+        continue;
+      }
+      if (ab === "enrage" || ab === "overlord") {
+        if (!e.enraged && e.hp < e.maxHp * 0.5) {
+          e.enraged = true;
+          e.speed *= 1.6;
+          this.events.push({ t: "enrage", enemy: e });
+        }
+        if (ab === "enrage") continue;
+      }
+      if (e.stunTimer > 0) continue;
+      e.abilityCd -= dt;
+      if (e.abilityCd > 0) continue;
+      if (ab === "curse") {
+        let best: Defender | null = null;
+        let bd = 4.5 * 4.5;
+        for (const d of this.defenders) {
+          if (d.dead) continue;
+          const d2 = (d.x - e.x) ** 2 + (d.z - e.z) ** 2;
+          if (d2 < bd) {
+            bd = d2;
+            best = d;
+          }
+        }
+        e.abilityCd = best ? 2.5 : 0.5;
+        if (best) {
+          this.events.push({ t: "curse", enemy: e, def: best });
+          this.hurtDefender(best, 22);
+        }
+      } else if (ab === "stomp" || (ab === "overlord" && e.abilityStep++ % 2 === 0)) {
+        e.abilityCd = ab === "overlord" ? 4.5 : 7;
+        const r = 3.5;
+        this.events.push({ t: "stomp", enemy: e, r });
+        for (const d of this.defenders) {
+          if (d.dead || (d.x - e.x) ** 2 + (d.z - e.z) ** 2 > r * r) continue;
+          d.stunned = 2;
+          this.release(d);
+          this.hurtDefender(d, 40);
+        }
+      } else if (ab === "shock" || ab === "overlord") {
+        e.abilityCd = ab === "overlord" ? 4.5 : 5.5;
+        const r = 4.5;
+        this.events.push({ t: "shock", enemy: e, r });
+        for (const t of this.towers) {
+          if ((t.x - e.x) ** 2 + (t.z - e.z) ** 2 <= r * r) t.silenced = 1.2;
+        }
+        for (const p of this.projectiles) {
+          if (!p.done && (p.x - e.x) ** 2 + (p.z - e.z) ** 2 <= r * r) p.done = true;
+        }
+      }
+    }
   }
 
   /** 沿路走 d 距離後的位置 */
@@ -872,6 +1039,20 @@ export class Battle {
     return { x: last.x, z: last.z };
   }
 
+  /** 現在的移動速度：減速、鬼新娘加速、血月 */
+  speedOf(e: Enemy): number {
+    let v = e.speed;
+    if (e.slowTimer > 0) v *= e.slowFactor;
+    if (e.hasted) v *= 1.45;
+    if (this.weather === "bloodmoon") v *= 1.3;
+    return v;
+  }
+
+  /** 塔的實際射程（濃霧 -20%） */
+  rangeOf(t: Tower): number {
+    return this.stats(t).range * (this.weather === "fog" ? 0.8 : 1);
+  }
+
   /** 離城門還有多遠（選「最前面的敵人」用） */
   remaining(e: Enemy): number {
     return this.pathLengths[e.path] - e.dist;
@@ -881,6 +1062,7 @@ export class Battle {
     for (const e of this.enemies) {
       if (e.dead || e.leaked) continue;
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+      if (e.stunImmune > 0) e.stunImmune -= dt;
       if (e.def.regen && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.def.regen * dt);
       if (e.poisonTimer > 0) {
         e.poisonTimer -= dt;
@@ -910,13 +1092,13 @@ export class Battle {
           e.atkCd -= dt;
           if (e.atkCd <= 0) {
             e.atkCd = 1;
-            this.hurtDefender(d, e.def.atk);
+            this.hurtDefender(d, e.atk);
           }
           continue;
         }
       }
 
-      let move = e.def.speed * (e.slowTimer > 0 ? e.slowFactor : 1) * dt;
+      let move = this.speedOf(e) * dt;
       const pts = this.paths[e.path];
       while (move > 0 && e.seg < pts.length - 1) {
         const b = pts[e.seg + 1];
@@ -939,7 +1121,7 @@ export class Battle {
       }
       if (e.seg >= pts.length - 1) {
         e.leaked = true;
-        this.lives -= e.def.livesCost;
+        this.lives -= e.livesCost;
         this.leaks += 1;
         this.events.push({ t: "leak", enemy: e });
       }
@@ -955,25 +1137,31 @@ export class Battle {
     for (const tw of this.towers) {
       const def = TOWERS[tw.kind];
       if (def.mode === "soldiers") continue;
+      if (tw.silenced > 0) {
+        tw.silenced -= dt;
+        continue;
+      }
       tw.cd -= dt;
       if (tw.cd > 0) continue;
       const lv = this.stats(tw);
+      const range = this.rangeOf(tw);
+      const dmgMult = this.mods.towerDmg[tw.kind];
 
       if (def.mode === "income") {
         tw.cd = lv.fireRate;
-        const gold = lv.income ?? 0;
+        const gold = Math.round((lv.income ?? 0) * this.mods.income);
         this.gold += gold;
         this.events.push({ t: "income", tower: tw, gold });
         if (lv.dmgMax > 0) {
-          const hits = this.inRange(tw, lv.range, true);
+          const hits = this.inRange(tw, range, true);
           if (hits.length) this.events.push({ t: "pulse", tower: tw });
-          for (const e of hits) this.damage(e, Math.round(lv.dmgMin + this.rng() * (lv.dmgMax - lv.dmgMin)), "magic", tw.id);
+          for (const e of hits) this.damage(e, Math.round((lv.dmgMin + this.rng() * (lv.dmgMax - lv.dmgMin)) * dmgMult), "magic", tw.id);
         }
         continue;
       }
 
       if (def.mode === "pulse") {
-        const hits = this.inRange(tw, lv.range, def.hitsAir);
+        const hits = this.inRange(tw, range, def.hitsAir);
         if (!hits.length) {
           tw.cd = 0.1;
           continue;
@@ -981,7 +1169,7 @@ export class Battle {
         tw.cd = lv.fireRate;
         this.events.push({ t: "pulse", tower: tw });
         for (const e of hits) {
-          let dmg = lv.dmgMin + this.rng() * (lv.dmgMax - lv.dmgMin);
+          let dmg = (lv.dmgMin + this.rng() * (lv.dmgMax - lv.dmgMin)) * dmgMult;
           if (lv.bossBonus && e.def.big) dmg *= 1 + lv.bossBonus;
           this.applyEffects(e, lv);
           this.damage(e, Math.round(dmg), def.damageType, tw.id);
@@ -995,7 +1183,7 @@ export class Battle {
       for (const e of this.enemies) {
         if (e.dead || e.leaked) continue;
         if (e.def.flying && !def.hitsAir) continue;
-        if ((e.x - tw.x) ** 2 + (e.z - tw.z) ** 2 > lv.range * lv.range) continue;
+        if ((e.x - tw.x) ** 2 + (e.z - tw.z) ** 2 > range * range) continue;
         const rem = this.remaining(e);
         if (rem < bestRemain) {
           bestRemain = rem;
@@ -1008,7 +1196,7 @@ export class Battle {
       }
       tw.cd = lv.fireRate;
       tw.aim = Math.atan2(best.x - tw.x, best.z - tw.z);
-      const dmg = lv.dmgMin + this.rng() * (lv.dmgMax - lv.dmgMin);
+      const dmg = (lv.dmgMin + this.rng() * (lv.dmgMax - lv.dmgMin)) * dmgMult;
       const muzzleY = tw.kind === "cannon" ? 1.6 + tw.level * 0.15 : 2.4 + Math.min(tw.level, 3) * 0.35;
       const proj: Projectile = {
         id: this.nextId++,
@@ -1037,7 +1225,7 @@ export class Battle {
         const d0 = Math.hypot(best.x - tw.x, best.z - tw.z);
         proj.flight = 0.55 + d0 * 0.06;
         const moving = best.blockedBy || best.stunTimer > 0 ? 0 : 1;
-        const speed = best.def.speed * (best.slowTimer > 0 ? best.slowFactor : 1) * moving;
+        const speed = this.speedOf(best) * moving;
         const ahead = this.pointAlong(best.path, Math.min(this.pathLengths[best.path], best.dist + speed * proj.flight));
         proj.tx = moving ? ahead.x : best.x;
         proj.tz = moving ? ahead.z : best.z;
@@ -1053,7 +1241,12 @@ export class Battle {
       e.slowTimer = Math.max(e.slowTimer, lv.slow.dur);
       e.slowFactor = Math.min(e.slowFactor, lv.slow.factor);
     }
-    if (lv.stun && (lv.stunChance === undefined || this.rng() < lv.stunChance)) e.stunTimer = Math.max(e.stunTimer, lv.stun);
+    if (lv.stun && e.stunImmune <= 0 && (lv.stunChance === undefined || this.rng() < lv.stunChance)) {
+      // 首領只暈一半；暈完有 1.5 秒不會再被暈
+      const dur = lv.stun * (e.def.boss ? 0.5 : 1);
+      e.stunTimer = Math.max(e.stunTimer, dur);
+      e.stunImmune = dur + 1.5;
+    }
     if (lv.poison) {
       e.poisonTimer = Math.max(e.poisonTimer, lv.poison.dur);
       e.poisonDps = Math.max(e.poisonDps, lv.poison.dps);
@@ -1091,6 +1284,10 @@ export class Battle {
         const lv = p.stats;
         if (p.kind === "orb" && lv.splash > 0) {
           this.explode(p, p.tx, p.tz, true);
+          continue;
+        }
+        if (target && target.def.ability === "dodge" && p.kind === "arrow" && this.rng() < 0.25) {
+          this.events.push({ t: "dodge", enemy: target });
           continue;
         }
         if (target) {
@@ -1142,6 +1339,10 @@ export class Battle {
       if (e.dead || e.leaked || (e.def.flying && !hitsAir)) continue;
       const d2 = (e.x - x) ** 2 + (e.z - z) ** 2;
       if (d2 > r2) continue;
+      if (e.def.ability === "dodge" && p.kind === "shell" && this.rng() < 0.25) {
+        this.events.push({ t: "dodge", enemy: e });
+        continue;
+      }
       // 爆心滿傷，邊緣剩六成
       const falloff = 1 - 0.4 * Math.sqrt(d2 / r2);
       this.applyEffects(e, lv);
@@ -1187,15 +1388,15 @@ export class Battle {
   damage(e: Enemy, raw: number, type: DamageType, towerId = 0, pierce = 0): void {
     if (e.dead || e.leaked) return;
     let amount = raw;
-    if (type === "physical") amount = raw * (1 - e.def.armor * (1 - pierce));
-    else if (type === "magic") amount = raw * (1 - e.def.magicResist);
+    if (type === "physical") amount = raw * (1 - e.armor * (1 - pierce));
+    else if (type === "magic") amount = raw * (1 - e.magicResist);
     amount = Math.max(1, Math.round(amount));
     e.hp -= amount;
     e.hitFlash = 0.15;
     this.events.push({ t: "damage", enemy: e, amount, dmgType: type });
     if (e.hp <= 0) {
       e.dead = true;
-      this.gold += e.def.reward;
+      this.gold += e.reward;
       this.kills += 1;
       if (e.blockedBy) {
         const d = this.defenders.find((x) => x.id === e.blockedBy);
@@ -1203,7 +1404,13 @@ export class Battle {
       }
       const tw = this.towers.find((t) => t.id === towerId);
       if (tw) tw.kills += 1;
-      this.events.push({ t: "die", enemy: e, reward: e.def.reward });
+      if (e.def.ability === "deathburst") {
+        this.events.push({ t: "stomp", enemy: e, r: 1.8 });
+        for (const d of this.defenders) {
+          if (!d.dead && (d.x - e.x) ** 2 + (d.z - e.z) ** 2 <= 1.8 * 1.8) this.hurtDefender(d, 30);
+        }
+      }
+      this.events.push({ t: "die", enemy: e, reward: e.reward });
     }
   }
 

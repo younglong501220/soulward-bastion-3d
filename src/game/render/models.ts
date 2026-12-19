@@ -510,6 +510,237 @@ export function buildEnemy(kind: EnemyKind): EnemyVisual {
     for (const s of [-1, 1]) legs.push(limb(new THREE.BoxGeometry(0.14, 0.35, 0.14), stone, [s * 0.15, 0.3, 0.05], -0.17));
     barY = 1.75;
     barW = 0.9;
+  } else if (kind === "necro") {
+    const robe = own(0x3a1f5c, flash);
+    const bone = own(0xe8e0cc, flash);
+    body.add(mesh(new THREE.CylinderGeometry(0.28, 0.55, 1.3, 7), robe, 0, 0.75, 0));
+    body.add(mesh(new THREE.BoxGeometry(0.42, 0.44, 0.4), bone, 0, 1.6, 0.02));
+    const hood = mesh(new THREE.ConeGeometry(0.4, 0.7, 6), robe, 0, 1.85, -0.05);
+    body.add(hood);
+    for (const s of [-1, 1]) body.add(mesh(new THREE.BoxGeometry(0.09, 0.07, 0.04), mat(0x9bff6a, { emissive: 0x5aff2a, emissiveIntensity: 1.4 }), s * 0.1, 1.62, 0.22, false));
+    const staff = limb(new THREE.BoxGeometry(0.12, 0.55, 0.12), robe, [0.4, 1.3, 0], -0.25);
+    staff.add(mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.7, 5), mat(0x2b2b2b), 0.05, -0.3, 0.15));
+    staff.add(mesh(new THREE.OctahedronGeometry(0.16, 0), mat(0x7dff4a, { emissive: 0x3aff1a, emissiveIntensity: 1.6 }), 0.05, 0.6, 0.15, false));
+    arms.push(staff, limb(new THREE.BoxGeometry(0.12, 0.55, 0.12), robe, [-0.4, 1.3, 0], -0.25));
+    for (const s of [-1, 1]) legs.push(limb(new THREE.BoxGeometry(0.12, 0.3, 0.12), bone, [s * 0.14, 0.2, 0], -0.1));
+    barY = 2.5;
+    barW = 0.9;
+  } else if (kind === "colossus") {
+    const iron = own(0x5a5f68, flash, { metal: 0.75, rough: 0.35 });
+    const dark = own(0x30333a, flash, { metal: 0.6, rough: 0.4 });
+    const glow = mat(0xff6a1a, { emissive: 0xff4400, emissiveIntensity: 1.8 });
+    body.add(mesh(new THREE.BoxGeometry(1.8, 1.6, 1.1), iron, 0, 2.3, 0));
+    body.add(mesh(new THREE.BoxGeometry(0.9, 0.5, 0.1), glow, 0, 2.4, 0.56, false));
+    body.add(mesh(new THREE.BoxGeometry(1.3, 0.5, 0.9), dark, 0, 1.35, 0));
+    body.add(mesh(new THREE.BoxGeometry(0.8, 0.7, 0.8), iron, 0, 3.4, 0.1));
+    body.add(mesh(new THREE.BoxGeometry(0.6, 0.12, 0.05), glow, 0, 3.45, 0.52, false));
+    for (const s of [-1, 1]) {
+      body.add(mesh(new THREE.BoxGeometry(0.7, 0.5, 0.9), dark, s * 1.15, 3.0, 0));
+      body.add(mesh(new THREE.ConeGeometry(0.15, 0.5, 4), dark, s * 1.2, 3.45, 0));
+    }
+    const fistR = limb(new THREE.BoxGeometry(0.5, 1.5, 0.5), iron, [1.2, 2.7, 0], -0.75);
+    fistR.add(mesh(new THREE.BoxGeometry(0.7, 0.6, 0.7), dark, 0, -1.6, 0));
+    const fistL = limb(new THREE.BoxGeometry(0.5, 1.5, 0.5), iron, [-1.2, 2.7, 0], -0.75);
+    fistL.add(mesh(new THREE.BoxGeometry(0.7, 0.6, 0.7), dark, 0, -1.6, 0));
+    arms.push(fistR, fistL);
+    for (const s of [-1, 1]) legs.push(limb(new THREE.BoxGeometry(0.6, 1.1, 0.7), dark, [s * 0.45, 1.1, 0], -0.55));
+    barY = 4.3;
+    barW = 2.0;
+  } else if (kind === "imp") {
+    const skin = own(0x4fd36a, flash);
+    body.add(mesh(new THREE.SphereGeometry(0.48, 8, 6), skin, 0, 0.72, 0));
+    body.add(mesh(new THREE.BoxGeometry(0.5, 0.18, 0.4), own(0x8a3b1f, flash), 0, 0.42, 0));
+    for (const s of [-1, 1]) {
+      const horn = mesh(new THREE.ConeGeometry(0.07, 0.3, 5), mat(0xf4f1e8), s * 0.2, 1.22, 0.05);
+      horn.rotation.z = -s * 0.3;
+      body.add(horn);
+      body.add(mesh(new THREE.BoxGeometry(0.1, 0.1, 0.04), mat(0xffffff), s * 0.15, 0.85, 0.43, false));
+      body.add(mesh(new THREE.BoxGeometry(0.05, 0.05, 0.02), mat(0x111111), s * 0.15, 0.85, 0.46, false));
+      body.add(mesh(new THREE.ConeGeometry(0.04, 0.12, 4), mat(0xf4f1e8), s * 0.1, 0.6, 0.42, false));
+    }
+    arms.push(limb(new THREE.BoxGeometry(0.1, 0.34, 0.1), skin, [0.45, 0.8, 0], -0.17), limb(new THREE.BoxGeometry(0.1, 0.34, 0.1), skin, [-0.45, 0.8, 0], -0.17));
+    for (const s of [-1, 1]) legs.push(limb(new THREE.BoxGeometry(0.14, 0.3, 0.14), skin, [s * 0.18, 0.32, 0], -0.15));
+    barY = 1.6;
+    barW = 0.75;
+  } else if (kind === "fox") {
+    const fur = own(0x37c7b4, flash);
+    const pale = own(0xd8fff6, flash);
+    body.add(mesh(new THREE.BoxGeometry(0.42, 0.4, 1.0), fur, 0, 0.7, 0));
+    body.add(mesh(new THREE.BoxGeometry(0.38, 0.36, 0.42), fur, 0, 0.92, 0.62));
+    body.add(mesh(new THREE.BoxGeometry(0.2, 0.16, 0.3), pale, 0, 0.84, 0.92));
+    for (const s of [-1, 1]) {
+      body.add(mesh(new THREE.ConeGeometry(0.09, 0.3, 4), fur, s * 0.13, 1.22, 0.58));
+      body.add(mesh(new THREE.BoxGeometry(0.07, 0.04, 0.03), mat(0xffe14d, { emissive: 0xffc400, emissiveIntensity: 1.2 }), s * 0.1, 0.98, 0.84, false));
+    }
+    for (let i = 0; i < 3; i++) {
+      const tail = mesh(new THREE.ConeGeometry(0.16, 0.9, 6), i === 1 ? pale : fur, (i - 1) * 0.18, 0.95, -0.85);
+      tail.rotation.x = -1.0;
+      tail.rotation.z = (i - 1) * 0.35;
+      body.add(tail);
+    }
+    for (const [x, z] of [[-0.15, 0.35], [0.15, -0.35], [0.15, 0.35], [-0.15, -0.35]]) legs.push(limb(new THREE.BoxGeometry(0.1, 0.5, 0.1), fur, [x, 0.5, z], -0.25));
+    barY = 1.55;
+    barW = 0.8;
+  } else if (kind === "eye") {
+    const robe = own(0x6b4fc8, flash);
+    hover = 1.7;
+    body.add(mesh(new THREE.ConeGeometry(0.55, 1.4, 7), robe, 0, 0.5, 0));
+    const head = mesh(new THREE.SphereGeometry(0.42, 10, 8), own(0xe8e2ff, flash), 0, 1.35, 0);
+    body.add(head);
+    body.add(mesh(new THREE.SphereGeometry(0.17, 8, 6), mat(0xff3b3b, { emissive: 0xff1a1a, emissiveIntensity: 1.2 }), 0, 1.38, 0.33, false));
+    body.add(mesh(new THREE.BoxGeometry(0.22, 0.42, 0.02), mat(0xffd34d, { emissive: 0x6b4a00, emissiveIntensity: 0.6 }), 0, 1.72, 0.3, false));
+    for (const s of [-1, 1]) {
+      const wisp = new THREE.Group();
+      wisp.position.set(s * 0.75, 1.0, 0);
+      wisp.add(mesh(new THREE.SphereGeometry(0.14, 6, 5), mat(0x9b7dff, { emissive: 0x7b4dff, emissiveIntensity: 1.6 }), 0, 0, 0, false));
+      wisp.userData.side = s;
+      wings.push(wisp);
+    }
+    barY = 2.1;
+    barW = 0.9;
+  } else if (kind === "oniking") {
+    const skin = own(0xd8394a, flash);
+    const iron = own(0x26282e, flash, { metal: 0.6, rough: 0.4 });
+    body.add(mesh(new THREE.BoxGeometry(1.5, 1.4, 0.95), skin, 0, 1.9, 0));
+    body.add(mesh(new THREE.BoxGeometry(1.6, 0.5, 1.0), iron, 0, 1.2, 0));
+    body.add(mesh(new THREE.BoxGeometry(0.75, 0.7, 0.7), skin, 0, 2.95, 0.1));
+    for (const s of [-1, 1]) {
+      const horn = mesh(new THREE.ConeGeometry(0.11, 0.6, 5), mat(0xffd34d, { metal: 0.5, rough: 0.3 }), s * 0.25, 3.5, 0.05);
+      horn.rotation.z = -s * 0.25;
+      body.add(horn);
+      body.add(mesh(new THREE.BoxGeometry(0.75, 0.35, 0.9), iron, s * 0.95, 2.5, 0));
+      for (let i = 0; i < 2; i++) body.add(mesh(new THREE.ConeGeometry(0.09, 0.35, 4), iron, s * (0.8 + i * 0.3), 2.8, 0));
+      body.add(mesh(new THREE.BoxGeometry(0.12, 0.08, 0.05), mat(0xffe066, { emissive: 0xffc400, emissiveIntensity: 1.4 }), s * 0.17, 3.02, 0.46, false));
+      body.add(mesh(new THREE.ConeGeometry(0.05, 0.18, 4), mat(0xf4f1e8), s * 0.15, 2.72, 0.46, false));
+    }
+    const clubArm = limb(new THREE.BoxGeometry(0.4, 1.2, 0.4), skin, [1.05, 2.3, 0], -0.55);
+    const club = mesh(new THREE.CylinderGeometry(0.24, 0.12, 1.5, 6), iron, 0, -1.4, 0.35);
+    club.rotation.x = 0.4;
+    clubArm.add(club);
+    arms.push(clubArm, limb(new THREE.BoxGeometry(0.4, 1.2, 0.4), skin, [-1.05, 2.3, 0], -0.55));
+    for (const s of [-1, 1]) legs.push(limb(new THREE.BoxGeometry(0.5, 0.95, 0.5), iron, [s * 0.4, 0.95, 0], -0.45));
+    barY = 4.0;
+    barW = 1.8;
+  } else if (kind === "soul") {
+    const ghost = own(0xbfe8ff, flash);
+    ghost.transparent = true;
+    ghost.opacity = 0.72;
+    hover = 0.25;
+    body.add(mesh(new THREE.ConeGeometry(0.42, 1.2, 8), ghost, 0, 0.6, 0));
+    body.add(mesh(new THREE.SphereGeometry(0.33, 8, 6), ghost, 0, 1.3, 0));
+    for (const s of [-1, 1]) body.add(mesh(new THREE.SphereGeometry(0.06, 5, 4), mat(0x1a2a3a), s * 0.11, 1.34, 0.28, false));
+    const tag = mesh(new THREE.BoxGeometry(0.16, 0.36, 0.02), mat(0xffd34d), 0, 1.22, 0.33, false);
+    body.add(tag);
+    arms.push(limb(new THREE.BoxGeometry(0.09, 0.4, 0.09), ghost, [0.3, 1.0, 0.15], -0.2), limb(new THREE.BoxGeometry(0.09, 0.4, 0.09), ghost, [-0.3, 1.0, 0.15], -0.2));
+    for (const a of arms) a.rotation.x = -1.4;
+    barY = 1.8;
+    barW = 0.75;
+  } else if (kind === "bride") {
+    const red = own(0xc4161c, flash);
+    const gold = own(0xffc94d, flash, { metal: 0.5, rough: 0.35 });
+    body.add(mesh(new THREE.CylinderGeometry(0.3, 0.7, 1.6, 8), red, 0, 0.8, 0));
+    body.add(mesh(new THREE.BoxGeometry(0.78, 0.12, 0.6), gold, 0, 1.1, 0));
+    body.add(mesh(new THREE.SphereGeometry(0.3, 8, 6), own(0xf6ece2, flash), 0, 1.85, 0));
+    body.add(mesh(new THREE.CylinderGeometry(0.36, 0.3, 0.22, 8), gold, 0, 2.13, 0));
+    const veil = mesh(new THREE.BoxGeometry(0.55, 0.55, 0.04), mat(0xe0141c), 0, 1.82, 0.3, false);
+    body.add(veil);
+    for (const s of [-1, 1]) body.add(mesh(new THREE.SphereGeometry(0.06, 5, 4), mat(0xffd34d, { emissive: 0xffaa00, emissiveIntensity: 1 }), s * 0.32, 2.15, 0, false));
+    arms.push(limb(new THREE.BoxGeometry(0.16, 0.6, 0.16), red, [0.42, 1.5, 0], -0.3), limb(new THREE.BoxGeometry(0.16, 0.6, 0.16), red, [-0.42, 1.5, 0], -0.3));
+    barY = 2.6;
+    barW = 1.0;
+  } else if (kind === "oxhead") {
+    const skin = own(0x5b3a2a, flash);
+    const armor = own(0x2a2420, flash, { metal: 0.5, rough: 0.45 });
+    const gold = mat(0xc9a14d, { metal: 0.6, rough: 0.35 });
+    body.add(mesh(new THREE.BoxGeometry(1.6, 1.5, 1.0), armor, 0, 2.0, 0));
+    body.add(mesh(new THREE.BoxGeometry(1.7, 0.2, 1.05), gold, 0, 1.3, 0));
+    body.add(mesh(new THREE.BoxGeometry(0.8, 0.75, 0.85), skin, 0, 3.1, 0.15));
+    body.add(mesh(new THREE.BoxGeometry(0.5, 0.35, 0.3), own(0x7a5038, flash), 0, 2.95, 0.65));
+    body.add(mesh(new THREE.TorusGeometry(0.12, 0.03, 4, 10), gold, 0, 2.86, 0.82, false));
+    for (const s of [-1, 1]) {
+      const horn = mesh(new THREE.ConeGeometry(0.12, 0.8, 6), mat(0xe8e0cc), s * 0.6, 3.5, 0.05);
+      horn.rotation.z = -s * 1.1;
+      body.add(horn);
+      body.add(mesh(new THREE.BoxGeometry(0.12, 0.08, 0.05), mat(0xff3b30, { emissive: 0xff1a00, emissiveIntensity: 1.5 }), s * 0.22, 3.2, 0.58, false));
+      body.add(mesh(new THREE.BoxGeometry(0.75, 0.4, 0.9), armor, s * 1.05, 2.6, 0));
+    }
+    const axeArm = limb(new THREE.BoxGeometry(0.42, 1.25, 0.42), skin, [1.1, 2.4, 0], -0.6);
+    axeArm.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.0, 5), mat(C.woodDark), 0, -1.3, 0.3));
+    axeArm.add(mesh(new THREE.BoxGeometry(0.08, 0.7, 0.8), mat(0x8a8f96, { metal: 0.7, rough: 0.3 }), 0, -0.5, 0.65));
+    arms.push(axeArm, limb(new THREE.BoxGeometry(0.42, 1.25, 0.42), skin, [-1.1, 2.4, 0], -0.6));
+    for (const s of [-1, 1]) legs.push(limb(new THREE.BoxGeometry(0.5, 1.0, 0.55), armor, [s * 0.42, 1.0, 0], -0.5));
+    barY = 4.1;
+    barW = 1.9;
+  } else if (kind === "fiend") {
+    const skin = own(0x8a1f2a, flash);
+    const dark = own(0x2a1016, flash);
+    body.add(mesh(new THREE.BoxGeometry(0.6, 0.6, 0.42), skin, 0, 0.75, 0));
+    body.add(mesh(new THREE.BoxGeometry(0.46, 0.4, 0.42), dark, 0, 1.25, 0.02));
+    body.add(mesh(new THREE.ConeGeometry(0.26, 0.55, 6), mat(0xff7a1a, { emissive: 0xff4a00, emissiveIntensity: 1.8 }), 0, 1.7, 0, false));
+    for (const s of [-1, 1]) {
+      const horn = mesh(new THREE.ConeGeometry(0.06, 0.26, 4), mat(0x1a1a1a), s * 0.2, 1.5, 0);
+      horn.rotation.z = -s * 0.5;
+      body.add(horn);
+      body.add(mesh(new THREE.BoxGeometry(0.08, 0.05, 0.04), mat(0xffd34d, { emissive: 0xffaa00, emissiveIntensity: 1.4 }), s * 0.1, 1.28, 0.23, false));
+    }
+    const claw = limb(new THREE.BoxGeometry(0.13, 0.5, 0.13), skin, [0.38, 0.95, 0], -0.25);
+    claw.add(mesh(new THREE.ConeGeometry(0.08, 0.3, 4), mat(0xe8e0cc), 0, -0.6, 0.05));
+    arms.push(claw, limb(new THREE.BoxGeometry(0.13, 0.5, 0.13), skin, [-0.38, 0.95, 0], -0.25));
+    for (const s of [-1, 1]) legs.push(limb(new THREE.BoxGeometry(0.16, 0.45, 0.16), dark, [s * 0.15, 0.45, 0], -0.22));
+    barY = 2.05;
+    barW = 0.8;
+  } else if (kind === "shade") {
+    const dark = own(0x2a1a3a, flash);
+    const wingMat = own(0x4a2a6a, flash);
+    hover = 2.0;
+    body.add(mesh(new THREE.ConeGeometry(0.4, 1.2, 6), dark, 0, 0.5, 0));
+    body.add(mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), dark, 0, 1.25, 0.08));
+    for (const s of [-1, 1]) {
+      body.add(mesh(new THREE.BoxGeometry(0.1, 0.05, 0.04), mat(0xff3bd8, { emissive: 0xff1ac0, emissiveIntensity: 1.6 }), s * 0.11, 1.3, 0.3, false));
+      const horn = mesh(new THREE.ConeGeometry(0.05, 0.3, 4), mat(0x111111), s * 0.15, 1.55, 0.05);
+      horn.rotation.z = -s * 0.5;
+      body.add(horn);
+      const wing = new THREE.Group();
+      wing.position.set(s * 0.25, 0.95, -0.1);
+      const m = mesh(new THREE.BoxGeometry(1.4, 0.04, 0.8), wingMat, s * 0.7, 0, -0.1);
+      m.rotation.y = s * 0.35;
+      wing.add(m);
+      wing.userData.side = s;
+      wings.push(wing);
+    }
+    barY = 1.9;
+    barW = 1.0;
+  } else if (kind === "demonlord") {
+    const skin = own(0x3a0f1e, flash);
+    const armor = own(0x1a1016, flash, { metal: 0.6, rough: 0.35 });
+    const gold = mat(0xd8a43a, { metal: 0.7, rough: 0.3 });
+    const glow = mat(0xff3bd8, { emissive: 0xd81aa8, emissiveIntensity: 1.6 });
+    body.add(mesh(new THREE.BoxGeometry(1.8, 1.7, 1.1), armor, 0, 2.3, 0));
+    body.add(mesh(new THREE.BoxGeometry(0.7, 0.7, 0.08), glow, 0, 2.4, 0.56, false));
+    body.add(mesh(new THREE.BoxGeometry(1.9, 0.22, 1.15), gold, 0, 1.5, 0));
+    body.add(mesh(new THREE.BoxGeometry(1.5, 0.8, 0.9), skin, 0, 1.1, 0));
+    body.add(mesh(new THREE.BoxGeometry(0.85, 0.85, 0.8), skin, 0, 3.6, 0.1));
+    for (let i = 0; i < 5; i++) body.add(mesh(new THREE.ConeGeometry(0.08, 0.4, 4), gold, -0.36 + i * 0.18, 4.15, 0.1));
+    for (const s of [-1, 1]) {
+      const horn = mesh(new THREE.ConeGeometry(0.13, 0.9, 6), mat(0x111111), s * 0.5, 4.1, 0);
+      horn.rotation.z = -s * 0.6;
+      body.add(horn);
+      body.add(mesh(new THREE.BoxGeometry(0.14, 0.08, 0.05), glow, s * 0.2, 3.7, 0.51, false));
+      body.add(mesh(new THREE.BoxGeometry(0.8, 0.5, 1.0), armor, s * 1.25, 3.0, 0));
+      const wing = new THREE.Group();
+      wing.position.set(s * 0.6, 2.9, -0.6);
+      const m = mesh(new THREE.BoxGeometry(2.4, 0.06, 1.4), own(0x4a1030, flash), s * 1.2, 0.2, -0.2);
+      m.rotation.y = s * 0.3;
+      wing.add(m);
+      wing.userData.side = s;
+      wings.push(wing);
+    }
+    const swordArm = limb(new THREE.BoxGeometry(0.5, 1.5, 0.5), skin, [1.3, 2.8, 0], -0.7);
+    swordArm.add(mesh(new THREE.BoxGeometry(0.12, 2.4, 0.3), glow, 0, -1.9, 0.35, false));
+    arms.push(swordArm, limb(new THREE.BoxGeometry(0.5, 1.5, 0.5), skin, [-1.3, 2.8, 0], -0.7));
+    for (const s of [-1, 1]) legs.push(limb(new THREE.BoxGeometry(0.6, 1.1, 0.65), armor, [s * 0.5, 1.1, 0], -0.55));
+    barY = 4.9;
+    barW = 2.2;
   } else {
     // troll
     const skin = own(0x4f8f82, flash);
@@ -611,5 +842,152 @@ export function buildCastleGate(): THREE.Group {
   g.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.6, 4), mat(C.woodDark), 0, 4.1, 0));
   g.add(mesh(new THREE.BoxGeometry(0.04, 0.55, 0.8), mat(C.banner), 0, 4.55, 0.42));
   g.add(mesh(new THREE.BoxGeometry(0.05, 0.18, 0.18), mat(C.gold, { metal: 0.6, rough: 0.35 }), 0, 4.55, 0.42));
+  return g;
+}
+
+/* =============================== 各章場景物件 =============================== */
+
+/** 山上的松樹 */
+export function buildPine(scale = 1, seed = 0): THREE.Group {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.CylinderGeometry(0.1 * scale, 0.16 * scale, 1.0 * scale, 6), mat(0x4a3220), 0, 0.5 * scale, 0));
+  const leaf = mat([0x1f5a3a, 0x24663f, 0x1a4f35][seed % 3]);
+  const snow = mat(0xf2f6f8);
+  for (let i = 0; i < 4; i++) {
+    const r = (0.8 - i * 0.16) * scale;
+    g.add(mesh(new THREE.ConeGeometry(r, 0.9 * scale, 7), leaf, 0, (1.0 + i * 0.55) * scale, 0));
+    if (i === 3) g.add(mesh(new THREE.ConeGeometry(r * 0.55, 0.4 * scale, 7), snow, 0, (1.0 + i * 0.55 + 0.3) * scale, 0));
+  }
+  g.rotation.y = seed;
+  return g;
+}
+
+/** 熔岩池（不能蓋塔） */
+export function buildLava(seed = 0): THREE.Group {
+  const g = new THREE.Group();
+  const pool = mesh(new THREE.CylinderGeometry(0.95, 1.0, 0.12, 9), mat(0xff5a1a, { emissive: 0xff3a00, emissiveIntensity: 1.4 }), 0, 0.02, 0, false);
+  pool.rotation.y = seed;
+  g.add(pool);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + seed;
+    const rock = mesh(new THREE.DodecahedronGeometry(0.22, 0), mat(0x2a1d18), Math.cos(a) * 0.95, 0.08, Math.sin(a) * 0.95);
+    g.add(rock);
+  }
+  g.userData.lava = true;
+  return g;
+}
+
+/** 鳥居 */
+export function buildTorii(): THREE.Group {
+  const g = new THREE.Group();
+  const red = mat(0xd2361f);
+  const black = mat(0x1d1d1d);
+  for (const x of [-0.8, 0.8]) g.add(mesh(new THREE.CylinderGeometry(0.1, 0.12, 2.4, 8), red, x, 1.2, 0));
+  g.add(mesh(new THREE.BoxGeometry(2.3, 0.18, 0.24), black, 0, 2.5, 0));
+  g.add(mesh(new THREE.BoxGeometry(2.0, 0.16, 0.2), red, 0, 2.3, 0));
+  g.add(mesh(new THREE.BoxGeometry(1.8, 0.12, 0.16), red, 0, 1.85, 0));
+  g.rotation.y = Math.PI / 2;
+  return g;
+}
+
+/** 石燈籠（妖怪山道）或白燈籠（幽冥古鎮） */
+export function buildLantern(ghost = false): THREE.Group {
+  const g = new THREE.Group();
+  const stone = mat(0x8f8f86);
+  g.add(mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.2, 6), stone, 0, 0.1, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.9, 6), stone, 0, 0.65, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.45, 0.4, 0.45), mat(ghost ? 0xd8ffe8 : 0xffd27a, { emissive: ghost ? 0x55ff99 : 0xffaa33, emissiveIntensity: 1.3 }), 0, 1.3, 0, false));
+  const roof = mesh(new THREE.ConeGeometry(0.45, 0.35, 4), stone, 0, 1.65, 0);
+  roof.rotation.y = Math.PI / 4;
+  g.add(roof);
+  return g;
+}
+
+/** 楓樹（紅、橘） */
+export function buildMaple(scale = 1, seed = 0): THREE.Group {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.CylinderGeometry(0.11 * scale, 0.17 * scale, 1.2 * scale, 6), mat(0x4a2e22), 0, 0.6 * scale, 0));
+  const leaf = mat([0xd2452a, 0xe8792d, 0xc23050][seed % 3]);
+  g.add(mesh(new THREE.DodecahedronGeometry(0.85 * scale, 0), leaf, 0, 1.55 * scale, 0));
+  g.add(mesh(new THREE.DodecahedronGeometry(0.55 * scale, 0), leaf, 0.45 * scale, 1.9 * scale, 0.2 * scale));
+  g.add(mesh(new THREE.DodecahedronGeometry(0.5 * scale, 0), leaf, -0.4 * scale, 1.85 * scale, -0.25 * scale));
+  g.rotation.y = seed * 1.7;
+  return g;
+}
+
+/** 墓碑 */
+export function buildTomb(seed = 0): THREE.Group {
+  const g = new THREE.Group();
+  const stone = mat(seed % 2 ? 0x6e7378 : 0x5c6166);
+  g.add(mesh(new THREE.BoxGeometry(0.9, 0.18, 0.6), mat(0x4a4e52), 0, 0.09, 0));
+  const slab = mesh(new THREE.BoxGeometry(0.6, 1.0, 0.18), stone, 0, 0.65, -0.05);
+  slab.rotation.z = ((seed % 3) - 1) * 0.08;
+  g.add(slab);
+  g.add(mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.18, 10, 1, false, 0, Math.PI), stone, 0, 1.15, -0.05));
+  g.add(mesh(new THREE.BoxGeometry(0.12, 0.5, 0.02), mat(0xd2b35a), 0, 0.7, 0.05, false));
+  g.rotation.y = seed * 0.6;
+  return g;
+}
+
+/** 枯樹 */
+export function buildDeadTree(scale = 1, seed = 0): THREE.Group {
+  const g = new THREE.Group();
+  const bark = mat(0x3a3330);
+  g.add(mesh(new THREE.CylinderGeometry(0.12 * scale, 0.22 * scale, 2.0 * scale, 6), bark, 0, 1.0 * scale, 0));
+  for (let i = 0; i < 4; i++) {
+    const branch = mesh(new THREE.CylinderGeometry(0.04 * scale, 0.08 * scale, 0.9 * scale, 5), bark, 0, (1.2 + i * 0.25) * scale, 0);
+    branch.rotation.z = (i % 2 ? 1 : -1) * (0.7 + i * 0.1);
+    branch.rotation.y = i * 1.4;
+    branch.position.x = (i % 2 ? -0.3 : 0.3) * scale;
+    g.add(branch);
+  }
+  g.rotation.y = seed;
+  return g;
+}
+
+/** 小神社（妖怪山道）或城隍小廟（幽冥古鎮） */
+export function buildShrine(ghost = false): THREE.Group {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.BoxGeometry(1.5, 0.25, 1.3), mat(0x6e6a62), 0, 0.12, 0));
+  g.add(mesh(new THREE.BoxGeometry(1.1, 0.9, 0.9), mat(ghost ? 0x5a2a22 : 0xb5452a), 0, 0.7, 0));
+  const roof = mesh(new THREE.ConeGeometry(1.05, 0.6, 4), mat(ghost ? 0x2a2a2e : 0x3a3a3a), 0, 1.45, 0);
+  roof.rotation.y = Math.PI / 4;
+  roof.scale.z = 0.85;
+  g.add(roof);
+  g.add(mesh(new THREE.BoxGeometry(0.4, 0.5, 0.05), mat(ghost ? 0x55ff99 : 0xffd27a, { emissive: ghost ? 0x22cc66 : 0xffaa33, emissiveIntensity: 1.1 }), 0, 0.65, 0.46, false));
+  return g;
+}
+
+/** 竹叢 */
+export function buildBamboo(scale = 1, seed = 0): THREE.Group {
+  const g = new THREE.Group();
+  const stalk = mat([0x5f9a3c, 0x4f8a34, 0x6aa848][seed % 3]);
+  const leaf = mat(0x3f7a2e);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + seed;
+    const h = (2.2 + ((seed + i * 3) % 4) * 0.35) * scale;
+    const x = Math.cos(a) * 0.35 * scale;
+    const z = Math.sin(a) * 0.35 * scale;
+    const s = mesh(new THREE.CylinderGeometry(0.06 * scale, 0.07 * scale, h, 6), stalk, x, h / 2, z);
+    s.rotation.z = Math.cos(a) * 0.06;
+    g.add(s);
+    g.add(mesh(new THREE.ConeGeometry(0.28 * scale, 0.7 * scale, 5), leaf, x, h, z));
+  }
+  return g;
+}
+
+/** 魔晶（天魔領域） */
+export function buildCrystal(scale = 1, seed = 0): THREE.Group {
+  const g = new THREE.Group();
+  const glow = mat(seed % 2 ? 0xb06aff : 0xff5aa8, { emissive: seed % 2 ? 0x7a2aff : 0xd8206a, emissiveIntensity: 0.9, rough: 0.25 });
+  g.add(mesh(new THREE.DodecahedronGeometry(0.45 * scale, 0), mat(0x2a1a22), 0, 0.15 * scale, 0));
+  for (let i = 0; i < 4; i++) {
+    const h = (1.0 + ((seed + i) % 3) * 0.45) * scale;
+    const c = mesh(new THREE.OctahedronGeometry(0.28 * scale, 0), glow, (i - 1.5) * 0.25 * scale, h * 0.5, ((i * 7 + seed) % 3 - 1) * 0.2 * scale);
+    c.scale.set(1, h / (0.56 * scale), 1);
+    c.rotation.z = (i - 1.5) * 0.2;
+    g.add(c);
+  }
+  g.rotation.y = seed;
   return g;
 }

@@ -5,9 +5,13 @@ import { gamePause } from "../../pauseControl";
 import { sound } from "../../audio/kingdomSound";
 import { Battle, TILE, type BattleEvent, type BurnZone, type Defender, type Enemy, type Projectile, type Tower, type Vec2 } from "../core/battle";
 import type { LevelDef } from "../data/levels";
+import { DIFFICULTIES, WEATHER_TEXT, type BattleOptions, type Weather } from "../data/meta";
+import { ELITES } from "../data/enemies";
 import { HERO, SPELLS, SPELL_ORDER, type SpellId } from "../data/spells";
 import { TOWERS, type TowerKind } from "../data/towers";
-import { buildCamp, buildCastleGate, buildEnemy, buildRock, buildSpawnGate, buildTower, buildTree, hpBar, mat, type EnemyVisual, type TowerVisual } from "./models";
+import { buildBamboo, buildCamp, buildCastleGate, buildCrystal, buildDeadTree, buildEnemy, buildLantern, buildLava, buildMaple, buildPine, buildRock, buildShrine, buildSpawnGate, buildTomb, buildTorii, buildTower, buildTree, hpBar, mat, type EnemyVisual, type TowerVisual } from "./models";
+import { THEMES, type ThemeLook } from "./themes";
+import type { PropKind } from "../data/levels";
 import { Character, HERO_LOOK, MILITIA_LOOK, charactersReady, loadCharacters, soldierLook } from "./characters";
 
 export interface UpgradeOption {
@@ -82,6 +86,10 @@ export interface HudSnapshot {
   mode: InputMode;
   spells: SpellHud[];
   hero: HeroHud;
+  weather: Weather;
+  endless: boolean;
+  difficulty: string;
+  boss: { name: string; hp: number; maxHp: number; enraged: boolean } | null;
 }
 
 export interface ViewCallbacks {
@@ -195,6 +203,12 @@ export class BattleView {
   private mergeMarks: THREE.Mesh[] = [];
   private castle: THREE.Group | null = null;
   private leafGeo = new THREE.BufferGeometry();
+  private look: ThemeLook;
+  private hemi: THREE.HemisphereLight | null = null;
+  private sunLight: THREE.DirectionalLight | null = null;
+  /** 濃霧、血月的程度（0–1，慢慢變化） */
+  private fogK = 0;
+  private moonK = 0;
   private leafMeta: Array<{ vy: number; phase: number }> = [];
 
   private sparkGeo = new THREE.BoxGeometry(0.14, 0.14, 0.14);
@@ -224,11 +238,14 @@ export class BattleView {
   private floatPool: HTMLDivElement[] = [];
   private floats: Array<{ el: HTMLDivElement; pos: THREE.Vector3; age: number; life: number }> = [];
 
-  constructor(container: HTMLElement, level: LevelDef, speed: 1 | 2 | 3, cb: ViewCallbacks) {
+  private difficultyName: string;
+
+  constructor(container: HTMLElement, level: LevelDef, speed: 1 | 2 | 3, cb: ViewCallbacks, opts: BattleOptions = {}) {
     this.container = container;
     this.cb = cb;
     this.speed = speed;
-    this.battle = new Battle(level);
+    this.battle = new Battle(level, opts);
+    this.difficultyName = DIFFICULTIES[opts.difficulty ?? "normal"].name;
     this.soft = detectSoftwareWebGL();
 
     const w = container.clientWidth || window.innerWidth;
@@ -256,8 +273,9 @@ export class BattleView {
     this.floatLayer.className = "float-layer";
     container.appendChild(this.floatLayer);
 
-    this.scene.background = new THREE.Color(0x9fd0ee);
-    this.scene.fog = new THREE.Fog(0x9fd0ee, 60, 120);
+    this.look = THEMES[level.theme];
+    this.scene.background = new THREE.Color(this.look.sky);
+    this.scene.fog = new THREE.Fog(this.look.sky, 60, 120);
 
     this.camera = new THREE.PerspectiveCamera(42, w / h, 0.5, 260);
     this.controls = new OrbitControls(this.camera, dom);
@@ -330,8 +348,11 @@ export class BattleView {
   /* ------------------------------ 場景 ------------------------------ */
 
   private setupLights(): void {
-    this.scene.add(new THREE.HemisphereLight(0xcfe9ff, 0x4d6b2f, 0.9));
-    const sun = new THREE.DirectionalLight(0xfff1d6, 1.8);
+    const L = this.look;
+    this.hemi = new THREE.HemisphereLight(L.hemiSky, L.hemiGround, L.hemi);
+    this.scene.add(this.hemi);
+    const sun = new THREE.DirectionalLight(L.sunColor, L.sun);
+    this.sunLight = sun;
     sun.position.set(-22, 38, 18);
     sun.castShadow = !this.soft;
     sun.shadow.mapSize.set(2048, 2048);
@@ -348,7 +369,7 @@ export class BattleView {
   private setupBoard(level: LevelDef): void {
     const b = this.battle;
     // 外圍草地
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.MeshStandardMaterial({ color: 0x5f9a3c, roughness: 1 }));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.MeshStandardMaterial({ color: this.look.ground, roughness: 1 }));
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.05;
     ground.receiveShadow = true;
@@ -373,7 +394,8 @@ export class BattleView {
       m4.makeTranslation(p.x, 0.1, p.z);
       grass.setMatrixAt(i, m4);
       const shade = ((c * 7 + r * 13) % 5) * 0.02;
-      col.setRGB(0.42 + shade, 0.62 + shade, 0.27 + shade * 0.5, THREE.SRGBColorSpace);
+      const g = this.look.grass;
+      col.setRGB(g[0] + shade, g[1] + shade, g[2] + shade * 0.5, THREE.SRGBColorSpace);
       grass.setColorAt(i, col);
     });
     pathCells.forEach(([c, r], i) => {
@@ -381,7 +403,8 @@ export class BattleView {
       m4.makeTranslation(p.x, 0.04, p.z);
       path.setMatrixAt(i, m4);
       const shade = ((c * 5 + r * 3) % 4) * 0.025;
-      col.setRGB(0.74 + shade, 0.6 + shade, 0.42 + shade, THREE.SRGBColorSpace);
+      const pc = this.look.path;
+      col.setRGB(pc[0] + shade, pc[1] + shade, pc[2] + shade, THREE.SRGBColorSpace);
       path.setColorAt(i, col);
     });
     grass.receiveShadow = true;
@@ -390,7 +413,7 @@ export class BattleView {
 
     // 路上的小石子
     const pebbleGeo = new THREE.DodecahedronGeometry(0.12, 0);
-    const pebbles = new THREE.InstancedMesh(pebbleGeo, mat(0x8c7a62), pathCells.length * 3);
+    const pebbles = new THREE.InstancedMesh(pebbleGeo, mat(this.look.pebble), pathCells.length * 3);
     let k = 0;
     pathCells.forEach(([c, r]) => {
       const p = b.cellCenter(c, r);
@@ -406,8 +429,8 @@ export class BattleView {
     // 裝飾格
     level.props.forEach(([c, r, kind], i) => {
       const p = b.cellCenter(c, r);
-      const obj = kind === "tree" ? buildTree(1 + (i % 3) * 0.12, i) : kind === "rock" ? buildRock(1.1, i) : buildCamp();
-      obj.position.set(p.x, 0.25, p.z);
+      const obj = this.buildProp(kind, i);
+      obj.position.set(p.x, kind === "lava" ? 0.18 : 0.25, p.z);
       this.scene.add(obj);
     });
 
@@ -422,7 +445,7 @@ export class BattleView {
           seed++;
           const z = zSide * (halfD + (zSide < 0 ? 2.4 : 5.5) + row * 3.2) + ((seed * 37) % 10) / 10 - 0.5;
           if (this.nearPathEnd(x, z)) continue;
-          const t = buildTree(1.1 + ((seed * 13) % 7) * 0.08, seed);
+          const t = this.borderTree(1.1 + ((seed * 13) % 7) * 0.08, seed);
           t.position.set(x + ((seed * 53) % 10) / 10 - 0.5, 0, z);
           this.scene.add(t);
         }
@@ -434,7 +457,7 @@ export class BattleView {
           seed++;
           const x = xSide * (halfW + 2.4 + row * 3.2);
           if (this.nearPathEnd(x, z)) continue;
-          const t = buildTree(1.1 + ((seed * 13) % 7) * 0.08, seed);
+          const t = this.borderTree(1.1 + ((seed * 13) % 7) * 0.08, seed);
           t.position.set(x, 0, z + ((seed * 29) % 10) / 10 - 0.5);
           this.scene.add(t);
         }
@@ -451,7 +474,7 @@ export class BattleView {
       gate.rotation.y = dir;
       this.scene.add(gate);
       // 路延伸到地圖外
-      const ext = new THREE.Mesh(new THREE.BoxGeometry(TILE, 0.2, TILE * 2.4), new THREE.MeshStandardMaterial({ color: 0xa8865a, roughness: 1 }));
+      const ext = new THREE.Mesh(new THREE.BoxGeometry(TILE, 0.2, TILE * 2.4), new THREE.MeshStandardMaterial({ color: this.look.pathExt, roughness: 1 }));
       ext.position.set(p.x - Math.sin(dir) * TILE * 1.6, 0.02, p.z - Math.cos(dir) * TILE * 1.6);
       ext.rotation.y = dir;
       ext.receiveShadow = true;
@@ -467,10 +490,63 @@ export class BattleView {
     this.castle.position.set(endP.x + Math.sin(dirEnd) * TILE * 1.1, 0, endP.z + Math.cos(dirEnd) * TILE * 1.1);
     this.castle.rotation.y = dirEnd + Math.PI;
     this.scene.add(this.castle);
-    const extEnd = new THREE.Mesh(new THREE.BoxGeometry(TILE, 0.2, TILE * 1.4), new THREE.MeshStandardMaterial({ color: 0xa8865a, roughness: 1 }));
+    const extEnd = new THREE.Mesh(new THREE.BoxGeometry(TILE, 0.2, TILE * 1.4), new THREE.MeshStandardMaterial({ color: this.look.pathExt, roughness: 1 }));
     extEnd.position.set(endP.x + Math.sin(dirEnd) * TILE * 0.9, 0.02, endP.z + Math.cos(dirEnd) * TILE * 0.9);
     extEnd.rotation.y = dirEnd;
     this.scene.add(extEnd);
+  }
+
+  private buildProp(kind: PropKind, i: number): THREE.Object3D {
+    const ghost = this.battle.level.theme === "ghost";
+    switch (kind) {
+      case "tree":
+        return buildTree(1 + (i % 3) * 0.12, i);
+      case "pine":
+        return buildPine(1 + (i % 3) * 0.1, i);
+      case "rock":
+        return buildRock(1.1, i);
+      case "camp":
+        return buildCamp();
+      case "lava":
+        return buildLava(i);
+      case "torii":
+        return buildTorii();
+      case "lantern":
+        return buildLantern(ghost);
+      case "maple":
+        return buildMaple(1 + (i % 3) * 0.1, i);
+      case "tomb":
+        return buildTomb(i);
+      case "deadtree":
+        return buildDeadTree(1 + (i % 3) * 0.1, i);
+      case "shrine":
+        return buildShrine(ghost);
+      case "bamboo":
+        return buildBamboo(1 + (i % 3) * 0.1, i);
+      case "crystal":
+        return buildCrystal(1 + (i % 3) * 0.15, i);
+    }
+  }
+
+  private borderTree(scale: number, seed: number): THREE.Object3D {
+    switch (this.look.border) {
+      case "pine":
+        return buildPine(scale, seed);
+      case "bamboo":
+        return buildBamboo(scale, seed);
+      case "crystal":
+        return seed % 3 === 0 ? buildRock(scale * 1.5, seed) : buildCrystal(scale * 1.2, seed);
+      case "maple":
+        return seed % 3 === 0 ? buildTree(scale, seed) : buildMaple(scale, seed);
+      case "deadtree":
+        return seed % 4 === 0 ? buildTomb(seed) : buildDeadTree(scale, seed);
+      case "rock": {
+        const r = buildRock(scale * 1.6, seed);
+        return r;
+      }
+      default:
+        return buildTree(scale, seed);
+    }
   }
 
   private nearPathEnd(x: number, z: number): boolean {
@@ -489,10 +565,11 @@ export class BattleView {
       pos[i * 3] = (Math.random() - 0.5) * 60;
       pos[i * 3 + 1] = Math.random() * 14;
       pos[i * 3 + 2] = (Math.random() - 0.5) * 40;
-      this.leafMeta.push({ vy: 0.5 + Math.random() * 0.7, phase: Math.random() * 6.28 });
+      this.leafMeta.push({ vy: (0.5 + Math.random() * 0.7) * this.look.particle.speed * (this.look.particle.rise ? -1 : 1), phase: Math.random() * 6.28 });
     }
     this.leafGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    const pts = new THREE.Points(this.leafGeo, new THREE.PointsMaterial({ color: 0xe8c45a, size: 0.22, transparent: true, opacity: 0.85, depthWrite: false }));
+    const pc = this.look.particle;
+    const pts = new THREE.Points(this.leafGeo, new THREE.PointsMaterial({ color: pc.color, size: pc.size, transparent: true, opacity: 0.85, depthWrite: false, blending: pc.rise ? THREE.AdditiveBlending : THREE.NormalBlending }));
     this.scene.add(pts);
   }
 
@@ -520,6 +597,7 @@ export class BattleView {
     const fog = this.scene.fog as THREE.Fog;
     fog.near = this.baseDistance + 25;
     fog.far = this.baseDistance + 90;
+    this.atmosphere(0, true);
     this.camera.far = this.baseDistance + 160;
     this.camera.updateProjectionMatrix();
     const azimuth = portrait ? Math.PI / 2 : 0;
@@ -1050,7 +1128,7 @@ export class BattleView {
       lives: b.lives,
       maxLives: b.maxLives,
       wave: b.wave,
-      totalWaves: b.totalWaves,
+      totalWaves: Number.isFinite(b.totalWaves) ? b.totalWaves : 0,
       phase: b.phase,
       nextWaveIn: b.nextWaveIn === null ? null : Math.ceil(b.nextWaveIn),
       earlyBonus: b.nextWaveIn === null ? 0 : Math.ceil(b.nextWaveIn) * 2,
@@ -1086,6 +1164,13 @@ export class BattleView {
         skillRatio: Math.round((b.heroSkillCd / HERO.skillCooldown) * 40) / 40,
         selected: this.mode === "hero",
       },
+      weather: b.weather,
+      endless: b.endless,
+      difficulty: this.difficultyName,
+      boss: (() => {
+        const e = b.enemies.find((x) => x.def.boss && !x.dead && !x.leaked);
+        return e ? { name: e.def.name, hp: Math.ceil(e.hp), maxHp: e.maxHp, enraged: e.enraged } : null;
+      })(),
     };
     const key = JSON.stringify(hud);
     if (!force && key === this.lastHudKey) return;
@@ -1112,6 +1197,7 @@ export class BattleView {
       }
       this.flushEvents();
       this.syncScene(raw, total);
+      if (Math.abs(this.fogK - (this.battle.weather === "fog" ? 1 : 0)) > 0.002 || Math.abs(this.moonK - (this.battle.weather === "bloodmoon" ? 1 : 0)) > 0.002) this.atmosphere(raw);
       this.hudTimer -= raw;
       if (this.hudTimer <= 0) {
         this.hudTimer = 0.1;
@@ -1222,7 +1308,7 @@ export class BattleView {
         this.shake = 0.3;
         sound.defeat();
         if (this.castle) this.ring(this.castle.position.x, this.castle.position.z, 3.5, 0xff4040, 0.6);
-        this.cb.onToast(`${ev.enemy.def.name}衝進城門！城門耐久 -${ev.enemy.def.livesCost}`, true);
+        this.cb.onToast(`${enemyName(ev.enemy)}衝進城門！城門耐久 -${ev.enemy.livesCost}`, true);
         break;
       }
       case "fire": {
@@ -1385,6 +1471,87 @@ export class BattleView {
       case "toast":
         this.cb.onToast(ev.text, ev.alert);
         break;
+      case "curse": {
+        const e = ev.enemy;
+        this.bolt([{ x: e.x, z: e.z, y: 2.2 } as Vec2, { x: ev.def.x, z: ev.def.z, y: 1.0 } as Vec2], 0x8dff5a, 1.3);
+        this.burst(ev.def.x, 1.0, ev.def.z, 0x5aff2a, 6, 2, 2);
+        sound.magic();
+        break;
+      }
+      case "stomp": {
+        const e = ev.enemy;
+        if (e.def.ability === "deathburst") {
+          this.ring(e.x, e.z, ev.r, 0xff6a1f, 0.4);
+          this.burst(e.x, 0.8, e.z, 0xff8a2b, 14, 4, 3);
+          sound.bomb();
+          break;
+        }
+        this.ring(e.x, e.z, ev.r, 0xffa040, 0.6);
+        this.ring(e.x, e.z, ev.r * 0.6, 0xffffff, 0.4);
+        this.burst(e.x, 0.3, e.z, 0x8a7a66, 22, 5, 2);
+        this.shake = Math.max(this.shake, 0.3);
+        this.floatText(e.x, 4.5, e.z, "重踏！", "alert");
+        sound.bomb();
+        break;
+      }
+      case "shock": {
+        const e = ev.enemy;
+        this.ring(e.x, e.z, ev.r, 0xb07dff, 0.7);
+        this.ring(e.x, e.z, ev.r * 0.7, 0xff5a8a, 0.5);
+        this.burst(e.x, 1.5, e.z, 0xb07dff, 18, 5, 2);
+        for (const t of this.battle.towers) if (t.silenced > 0) this.floatText(t.x, 3, t.z, "停火", "alert");
+        this.shake = Math.max(this.shake, 0.2);
+        sound.bomb();
+        break;
+      }
+      case "dodge": {
+        const entry = this.enemyViews.get(ev.enemy.id);
+        this.floatText(ev.enemy.x, (entry ? entry.vis.hover : 0) + ev.enemy.def.height + 0.4, ev.enemy.z, "閃避", "dodge");
+        break;
+      }
+      case "enrage":
+        this.cb.onToast(`${ev.enemy.def.name}暴怒了！走路快了六成！`, true);
+        this.burst(ev.enemy.x, 2, ev.enemy.z, 0xff3b30, 20, 4, 3);
+        sound.horn();
+        break;
+      case "weather": {
+        const w = WEATHER_TEXT[ev.weather];
+        if (ev.weather !== "clear") this.cb.onToast(`${w.name}：${w.desc}`, true);
+        else this.cb.onToast("天氣放晴了。");
+        break;
+      }
+      case "boss":
+        this.cb.onToast(`首領「${ev.enemy.def.name}」出現了！`, true);
+        this.shake = Math.max(this.shake, 0.4);
+        sound.horn();
+        break;
+    }
+  }
+
+  /** 天氣：濃霧把霧拉近變灰，血月把天空和光線染紅（慢慢變化） */
+  private atmosphere(raw: number, snap = false): void {
+    const w = this.battle.weather;
+    const tf = w === "fog" ? 1 : 0;
+    const tm = w === "bloodmoon" ? 1 : 0;
+    const k = snap ? 1 : Math.min(1, raw * 1.5);
+    this.fogK += (tf - this.fogK) * k;
+    this.moonK += (tm - this.moonK) * k;
+    const fog = this.scene.fog as THREE.Fog;
+    const near = this.baseDistance + 25;
+    const far = this.baseDistance + 90;
+    fog.near = near + (this.baseDistance * 0.45 - near) * this.fogK;
+    fog.far = far + (this.baseDistance + 22 - far) * this.fogK;
+    const ghost = this.battle.level.theme === "ghost";
+    _c.setHex(this.look.sky).lerp(_c2.setHex(ghost ? 0x55606e : 0xc4c8cc), this.fogK).lerp(_c2.setHex(0x5a1420), this.moonK * 0.85);
+    fog.color.copy(_c);
+    (this.scene.background as THREE.Color).copy(_c);
+    if (this.hemi) {
+      this.hemi.color.setHex(this.look.hemiSky).lerp(_c2.setHex(0xff7070), this.moonK * 0.7);
+      this.hemi.intensity = this.look.hemi * (1 - this.fogK * 0.15);
+    }
+    if (this.sunLight) {
+      this.sunLight.color.setHex(this.look.sunColor).lerp(_c2.setHex(0xff5a4a), this.moonK * 0.6);
+      this.sunLight.intensity = this.look.sun * (1 - this.fogK * 0.35);
     }
   }
 
@@ -1432,7 +1599,16 @@ export class BattleView {
 
   private addEnemyView(e: Enemy): void {
     const vis = buildEnemy(e.kind);
-    vis.root.scale.setScalar(1.35);
+    vis.root.scale.setScalar(1.35 * e.scale);
+    // 精英和首領腳下有一圈光
+    if (e.elite || e.def.boss) {
+      const color = e.elite ? ELITES[e.elite].color : 0xff3b30;
+      const ring = new THREE.Mesh(this.markGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.08;
+      ring.scale.setScalar(e.def.boss ? 1.4 : 0.75);
+      vis.root.add(ring);
+    }
     vis.root.position.set(e.x, 0.2, e.z);
     vis.root.rotation.y = e.heading;
     this.scene.add(vis.root);
@@ -1649,6 +1825,7 @@ export class BattleView {
       else if (stunned) _c.setRGB(0.55, 0.45, 0.05);
       else if (e.slowTimer > 0 && e.slowFactor < 0.75) _c.setRGB(0.05, 0.25, 0.55);
       else if (e.poisonTimer > 0) _c.setRGB(0.12, 0.38, 0.02);
+      else if (e.enraged) _c.setRGB(0.45 + Math.sin(this.elapsed * 10) * 0.15, 0.02, 0);
       else _c.setRGB(0, 0, 0);
       for (const m of v.flashMats) m.emissive.copy(_c);
     }
@@ -1722,8 +1899,8 @@ export class BattleView {
       const m = this.leafMeta[i];
       arr[i * 3 + 1] -= m.vy * raw;
       arr[i * 3] += Math.sin(this.elapsed * 1.3 + m.phase) * 0.6 * raw;
-      if (arr[i * 3 + 1] < 0.1) {
-        arr[i * 3 + 1] = 12 + Math.random() * 3;
+      if (arr[i * 3 + 1] < 0.1 || arr[i * 3 + 1] > 15) {
+        arr[i * 3 + 1] = m.vy < 0 ? 0.2 : 12 + Math.random() * 3;
         arr[i * 3] = (Math.random() - 0.5) * 60;
         arr[i * 3 + 2] = (Math.random() - 0.5) * 40;
       }
@@ -1933,3 +2110,8 @@ export class BattleView {
 const _q = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0);
 const _c = new THREE.Color();
+const _c2 = new THREE.Color();
+
+function enemyName(e: Enemy): string {
+  return (e.elite ? ELITES[e.elite].name : "") + e.def.name;
+}

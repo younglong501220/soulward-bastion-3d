@@ -600,3 +600,121 @@
     height: 44px;
   }
 }
+
+/* ---------- 第三階段：難度、天賦、首領、天氣 ---------- */
+.chip {
+  min-height: 36px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f3ead2;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(222, 184, 92, 0.5);
+}
+.chip-on {
+  color: #2a1a06;
+  background: linear-gradient(180deg, #ffe08a, #d9a53a);
+  border-color: #fff0b8;
+}
+.badge-hard {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffd6d0;
+  background: rgba(160, 30, 30, 0.6);
+  border: 1px solid #ff8a80;
+}
+.modal-wide {
+  width: min(640px, 100%);
+}
+.talent-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(222, 184, 92, 0.35);
+}
+.talent-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  color: #f3ead2;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(222, 184, 92, 0.55);
+}
+.talent-btn:disabled {
+  opacity: 0.35;
+}
+.pip {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: rgba(255, 214, 107, 0.2);
+  border: 1px solid rgba(255, 214, 107, 0.5);
+}
+.pip-on {
+  background: #ffd66b;
+}
+.boss-bar {
+  position: absolute;
+  top: calc(58px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  width: min(70vw, 420px);
+  text-align: center;
+}
+.boss-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffd6d0;
+  text-shadow: 0 1px 3px #000;
+}
+.boss-track {
+  height: 10px;
+  margin-top: 2px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.7);
+  border: 1px solid #ff8a80;
+}
+.boss-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #ff3b30, #ff8a5c);
+  transition: width 0.2s linear;
+}
+.boss-bar ~ .toast-stack {
+  top: calc(96px + env(safe-area-inset-top));
+}
+.weather-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.weather-fog {
+  color: #e8eef2;
+  background: rgba(120, 130, 140, 0.6);
+  border: 1px solid #c4c8cc;
+}
+.weather-bloodmoon {
+  color: #ffd6d0;
+  background: rgba(150, 20, 30, 0.65);
+  border: 1px solid #ff6a6a;
+}
+.float-dodge {
+  color: #9ff0ff;
+}
+.float-alert {
+  color: #ffb3a8;
+  font-size: 14px;
+}

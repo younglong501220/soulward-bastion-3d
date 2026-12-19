@@ -1,4 +1,6 @@
-// 存檔：關卡星等與設定。key 格式「遊戲名-save-v1:欄位」，跟原本三款完全分開。
+// 存檔：關卡星等、天賦與設定。key 格式「遊戲名-save-v1:欄位」，跟原本三款完全分開。
+import type { Difficulty, TalentRanks } from "./data/meta";
+
 const PREFIX = "soulward-bastion-3d-save-v1:";
 
 export interface Progress {
@@ -6,6 +8,12 @@ export interface Progress {
   stars: Record<string, number>;
   /** 每關最好成績：剩下的城門耐久 */
   bestLives: Record<string, number>;
+  /** 用困難打過的關 */
+  hardCleared: Record<string, boolean>;
+  /** 無盡模式最高撐到第幾波 */
+  endlessBest: Record<string, number>;
+  /** 天賦樹各節點的等級 */
+  talents: TalentRanks;
 }
 
 export interface Settings {
@@ -13,6 +21,7 @@ export interface Settings {
   muted: boolean;
   /** 是否看過新手提示 */
   seenIntro: boolean;
+  difficulty: Difficulty;
 }
 
 function read<T>(field: string, fallback: T): T {
@@ -35,23 +44,38 @@ function write<T>(field: string, value: T): void {
 }
 
 export function loadProgress(): Progress {
-  return read<Progress>("progress", { stars: {}, bestLives: {} });
+  return read<Progress>("progress", { stars: {}, bestLives: {}, hardCleared: {}, endlessBest: {}, talents: {} });
 }
 
 export function saveProgress(p: Progress): void {
   write("progress", p);
 }
 
-export function recordResult(levelId: string, stars: number, lives: number): Progress {
+export function recordResult(levelId: string, stars: number, lives: number, difficulty: Difficulty = "normal"): Progress {
   const p = loadProgress();
   p.stars = { ...p.stars, [levelId]: Math.max(p.stars[levelId] ?? 0, stars) };
   p.bestLives = { ...p.bestLives, [levelId]: Math.max(p.bestLives[levelId] ?? 0, lives) };
+  if (difficulty === "hard") p.hardCleared = { ...p.hardCleared, [levelId]: true };
+  saveProgress(p);
+  return p;
+}
+
+export function recordEndless(levelId: string, wave: number): Progress {
+  const p = loadProgress();
+  p.endlessBest = { ...p.endlessBest, [levelId]: Math.max(p.endlessBest[levelId] ?? 0, wave) };
+  saveProgress(p);
+  return p;
+}
+
+export function saveTalents(talents: TalentRanks): Progress {
+  const p = loadProgress();
+  p.talents = { ...talents };
   saveProgress(p);
   return p;
 }
 
 export function loadSettings(): Settings {
-  return read<Settings>("settings", { speed: 1, muted: false, seenIntro: false });
+  return read<Settings>("settings", { speed: 1, muted: false, seenIntro: false, difficulty: "normal" });
 }
 
 export function saveSettings(s: Settings): void {
