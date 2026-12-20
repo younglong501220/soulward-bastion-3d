@@ -806,3 +806,48 @@
 .codex-body, .result-card, .music-card { scrollbar-width: thin; scrollbar-color: rgba(255, 214, 107, 0.45) transparent; }
 /* 教學進行中，手機上的提示訊息會跟教學框疊在一起，先藏起來 */
 @media (max-width: 640px), (max-height: 520px) { .toast-stack-tut { display: none; } }
+
+/* ---- 設定 ---- */
+.switch { position: relative; width: 38px; height: 22px; border-radius: 999px; background: rgba(255, 255, 255, 0.15); flex-shrink: 0; transition: background 0.15s; }
+.switch i { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 999px; background: #f3ead2; transition: transform 0.15s; }
+.switch-on { background: #c9a040; }
+.switch-on i { transform: translateX(16px); }
+.fps-badge { font: 700 11px/1 "JetBrains Mono", ui-monospace, monospace; padding: 3px 6px; border-radius: 6px; background: rgba(0, 0, 0, 0.5); color: #9be36b; }
+.fps-badge-slow { color: #ff8a80; }
+/* 手機直放：轉鏡頭用兩指，左轉／右轉按鈕收起來 */
+@media (max-width: 440px) {
+  .hud-rot { display: none; }
+}
+
+/* ---- 手機：安全區、長按選單、雙擊縮放 ---- */
+html, body { -webkit-touch-callout: none; -webkit-text-size-adjust: 100%; }
+button, [role="button"], .level-card { touch-action: manipulation; }
+.title-bg {
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+.modal-back {
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+.modal-card { max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; }
+input[type="range"] { touch-action: pan-x; }
+/* 手機（觸控）：轉鏡頭用兩指，左轉／右轉鈕收起來；橫放時靜音也收進音樂面板，上方按鈕才排得進一列 */
+@media (pointer: coarse), (max-height: 520px) {
+  .hud-rot { display: none; }
+}
+@media (max-height: 520px) {
+  .hud-mute { display: none; }
+}
+/* 塔卡片列：放不下時可以左右滑，但不顯示捲軸 */
+.build-dock { scrollbar-width: none; }
+.build-dock::-webkit-scrollbar { display: none; }
+@media (max-width: 380px) {
+  .build-dock { gap: 3px; padding: 4px; }
+  .tower-card { width: 43px; }
+}
+/* 手機橫放：技能列放在左上角資訊框下面，不跟它疊在一起 */
+@media (max-height: 520px) {
+  .side-rail { top: calc(80px + env(safe-area-inset-top)); transform: none; }
+}

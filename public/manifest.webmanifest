@@ -1,0 +1,17 @@
+{
+  "name": "鎮魂堡壘 3D Soulward Bastion 3D",
+  "short_name": "鎮魂堡壘",
+  "description": "3D 塔防：王國邊城、妖怪山道、幽冥古鎮、天魔領域，四章 12 關。",
+  "lang": "zh-Hant",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#141d12",
+  "theme_color": "#1c2a1a",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

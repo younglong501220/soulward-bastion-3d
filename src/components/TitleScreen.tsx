@@ -1,9 +1,10 @@
-import { BookOpen, Infinity as InfinityIcon, Lock, Trophy, Minus, Music, Play, Plus, RotateCcw, Sparkles, Star, Swords, Volume2, VolumeX, X } from "lucide-react";
+import { BookOpen, Settings as SettingsIcon, Infinity as InfinityIcon, Lock, Trophy, Minus, Music, Play, Plus, RotateCcw, Sparkles, Star, Swords, Volume2, VolumeX, X } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { CHAPTER_NAMES, previousLevel, type LevelDef } from "../game/data/levels";
 import { DIFFICULTIES, DIFFICULTY_ORDER, TALENTS, TALENT_ORDER, talentPoints, talentSpent, type TalentId, type TalentRanks } from "../game/data/meta";
 import type { Progress, Settings } from "../game/save";
 import { MusicPanel } from "./MusicPanel";
+import { SettingsPanel } from "./SettingsPanel";
 import { AchievementsModal } from "./AchievementsModal";
 import { ACHIEVEMENTS } from "../game/data/achievements";
 // 圖鑑要用 3D 拍縮圖，等打開時才載入
@@ -23,6 +24,7 @@ export function TitleScreen({ levels, progress, settings, onSettings, onStart, o
   const [showTalents, setShowTalents] = useState(false);
   const [showMusic, setShowMusic] = useState(false);
   const [showCodex, setShowCodex] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [showAch, setShowAch] = useState(false);
   const achDone = ACHIEVEMENTS.filter((a) => progress.achievements[a.id]).length;
   const points = talentPoints(progress.stars);
@@ -36,15 +38,13 @@ export function TitleScreen({ levels, progress, settings, onSettings, onStart, o
   return (
     <main className="title-bg relative min-h-full w-full overflow-y-auto">
       <div className="mx-auto flex max-w-5xl flex-col gap-5 px-4 py-6 sm:py-10">
-        <header className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-xs tracking-[0.35em] text-[#e9d9a8]/80">SOULWARD BASTION 3D</p>
-            <h1 className="title-logo text-4xl font-black sm:text-6xl">鎮魂堡壘 3D</h1>
-            <p className="mt-2 max-w-xl text-sm text-[#f3ead2]/85 sm:text-base">
-              王國邊城、妖怪山道、幽冥古鎮，最後殺進天魔領域。蓋塔、升級、擋住每一波入侵者。
-            </p>
-          </div>
+        <header>
+          <div className="flex items-center justify-between gap-2">
+            <p className="min-w-0 text-[11px] tracking-[0.25em] text-[#e9d9a8]/80 sm:text-xs sm:tracking-[0.35em]">SOULWARD BASTION 3D</p>
           <div className="flex shrink-0 gap-1.5">
+          <button type="button" className="hud-btn" onClick={() => setShowSettings(true)} aria-label="設定" title="設定">
+            <SettingsIcon className="h-5 w-5" />
+          </button>
           <button type="button" className="hud-btn" onClick={() => setShowMusic(true)} aria-label="音樂設定" title="音樂">
             <Music className="h-5 w-5" />
           </button>
@@ -58,6 +58,11 @@ export function TitleScreen({ levels, progress, settings, onSettings, onStart, o
             {settings.muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
           </button>
           </div>
+          </div>
+          <h1 className="title-logo mt-1 text-4xl font-black sm:text-6xl">鎮魂堡壘 3D</h1>
+          <p className="mt-2 max-w-xl text-sm text-[#f3ead2]/85 sm:text-base">
+            王國邊城、妖怪山道、幽冥古鎮，最後殺進天魔領域。蓋塔、升級、擋住每一波入侵者。
+          </p>
         </header>
 
         <section className="panel flex flex-wrap items-center justify-between gap-3 p-3 sm:p-4">
@@ -148,7 +153,7 @@ export function TitleScreen({ levels, progress, settings, onSettings, onStart, o
             </div>
           </section>
         ))}
-        <p className="pb-4 text-center text-xs text-[#f3ead2]/60">開發中版本 · 第四階段：背景音樂、圖鑑、26 個成就、戰報、新手教學</p>
+        <p className="pb-4 text-center text-xs text-[#f3ead2]/60">試玩版 · 第五階段：畫質設定、手機版面、可加到主畫面</p>
       </div>
 
       {showTalents && <TalentModal points={points} talents={progress.talents} onChange={onTalents} onClose={() => setShowTalents(false)} />}
@@ -158,6 +163,7 @@ export function TitleScreen({ levels, progress, settings, onSettings, onStart, o
           <CodexModal progress={progress} onClose={() => setShowCodex(false)} />
         </Suspense>
       )}
+      {showSettings && <SettingsPanel settings={settings} onSettings={onSettings} onClose={() => setShowSettings(false)} />}
       {showMusic && <MusicPanel settings={settings} onSettings={onSettings} onClose={() => setShowMusic(false)} />}
     </main>
   );

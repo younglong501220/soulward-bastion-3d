@@ -1,4 +1,4 @@
-import { ArrowUpCircle, Bomb, CircleDollarSign, CloudLightning, Coins, Crosshair, FastForward, Flag, Flame, Hammer, Heart, HelpCircle, Home, Link, Merge, Music, RotateCcw, RotateCw, ScanEye, Shield, Snowflake, Sparkles, Star, Sword, Swords, Trophy, Users, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowUpCircle, Bomb, CircleDollarSign, CloudLightning, Coins, Crosshair, FastForward, Flag, Flame, Hammer, Heart, HelpCircle, Home, Link, Merge, Music, RotateCcw, Settings as SettingsIcon, RotateCw, ScanEye, Shield, Snowflake, Sparkles, Star, Sword, Swords, Trophy, Users, Volume2, VolumeX, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { gamePause } from "../pauseControl";
 import { starsFor, type LevelDef } from "../game/data/levels";
@@ -13,6 +13,7 @@ import { Tutorial } from "./Tutorial";
 import type { TalentRanks } from "../game/data/meta";
 import { WEATHER_TEXT } from "../game/data/meta";
 import { MusicPanel } from "./MusicPanel";
+import { SettingsPanel } from "./SettingsPanel";
 
 interface Props {
   level: LevelDef;
@@ -64,7 +65,13 @@ export function BattleScreen({ level, endless, talents, settings, onSettings, on
   const [tutorial, setTutorial] = useState(() => !settings.tutorialDone && !endless && level.id === "c1-greenwood");
   const [showHelp, setShowHelp] = useState(() => !settings.seenIntro && !(!settings.tutorialDone && !endless && level.id === "c1-greenwood"));
   const [showMusic, setShowMusic] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const toastId = useRef(0);
+
+  // 設定裡換畫質時馬上套用
+  useEffect(() => {
+    viewRef.current?.setQuality(settings.quality);
+  }, [settings.quality]);
 
   const pushToast = useCallback((text: string, alert = false) => {
     const id = ++toastId.current;
@@ -98,6 +105,7 @@ export function BattleScreen({ level, endless, talents, settings, onSettings, on
           onWebglError: setError,
         },
         { difficulty: settings.difficulty, talents, endless },
+        settings.quality,
       );
       viewRef.current = view;
       if (import.meta.env.VITE_TEST === "1") (window as unknown as { __view: BattleView }).__view = view;
@@ -191,6 +199,7 @@ export function BattleScreen({ level, endless, talents, settings, onSettings, on
               <Stat icon={<Heart className="h-4 w-4 fill-[#ff6b6b] text-[#ff6b6b]" />} label="城門" value={`${hud.lives}/${hud.maxLives}`} />
               <Stat icon={<Coins className="h-4 w-4 text-[#ffd66b]" />} label="金幣" value={String(hud.gold)} />
               <Stat icon={<Flag className="h-4 w-4 text-[#9fd7ff]" />} label={hud.endless ? "無盡波次" : "波次"} value={hud.endless ? `${hud.wave}` : `${hud.wave}/${hud.totalWaves}`} />
+              {settings.showFps && <span className={`fps-badge ${hud.fps < 30 ? "fps-badge-slow" : ""}`}>{hud.fps} FPS</span>}
               {hud.weather !== "clear" && (
                 <span className={`weather-badge weather-${hud.weather}`} title={WEATHER_TEXT[hud.weather].desc}>
                   {WEATHER_TEXT[hud.weather].name}
@@ -208,10 +217,13 @@ export function BattleScreen({ level, endless, talents, settings, onSettings, on
               <button type="button" className="hud-btn hud-mute" onClick={() => onSettings({ muted: !settings.muted })} title={settings.muted ? "打開聲音" : "關掉聲音"} aria-label={settings.muted ? "打開聲音" : "關掉聲音"}>
                 {settings.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
-              <button type="button" className="hud-btn" onClick={() => v?.rotateView(Math.PI / 4)} title="往左轉（Q）" aria-label="鏡頭往左轉">
+              <button type="button" className="hud-btn" onClick={() => setShowSettings(true)} title="設定" aria-label="設定">
+                <SettingsIcon className="h-4 w-4" />
+              </button>
+              <button type="button" className="hud-btn hud-rot" onClick={() => v?.rotateView(Math.PI / 4)} title="往左轉（Q）" aria-label="鏡頭往左轉">
                 <RotateCcw className="h-4 w-4" />
               </button>
-              <button type="button" className="hud-btn" onClick={() => v?.rotateView(-Math.PI / 4)} title="往右轉（E）" aria-label="鏡頭往右轉">
+              <button type="button" className="hud-btn hud-rot" onClick={() => v?.rotateView(-Math.PI / 4)} title="往右轉（E）" aria-label="鏡頭往右轉">
                 <RotateCw className="h-4 w-4" />
               </button>
               <button type="button" className="hud-btn" onClick={() => v?.resetCamera()} title="鏡頭回到全景" aria-label="鏡頭回到全景">
@@ -391,6 +403,7 @@ export function BattleScreen({ level, endless, talents, settings, onSettings, on
           }}
         />
       )}
+      {showSettings && <SettingsPanel settings={settings} onSettings={onSettings} onClose={() => setShowSettings(false)} live={hud ? { quality: hud.quality, fps: hud.fps } : null} />}
       {showMusic && <MusicPanel settings={settings} onSettings={onSettings} onClose={() => setShowMusic(false)} />}
       {showHelp && !error && (
         <div className="modal-back" onClick={closeHelp}>

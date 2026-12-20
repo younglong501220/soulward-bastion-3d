@@ -90,6 +90,10 @@ export interface HudSnapshot {
   endless: boolean;
   difficulty: string;
   boss: { name: string; hp: number; maxHp: number; enraged: boolean } | null;
+  /** 每秒格數（最近 2 秒） */
+  fps: number;
+  /** 目前實際用的畫質 */
+  quality: QualityLevel;
 }
 
 export interface ViewCallbacks {
@@ -141,6 +145,17 @@ interface DefEntry {
   halo: THREE.Mesh | null;
 }
 
+/** 畫質設定：auto 依裝置決定，太卡時自動往下調 */
+export type Quality = "auto" | "high" | "medium" | "low";
+export type QualityLevel = "high" | "medium" | "low";
+export const QUALITY_NAME: Record<QualityLevel, string> = { high: "高", medium: "中", low: "低" };
+
+function guessQuality(): QualityLevel {
+  const coarse = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+  const small = Math.min(window.screen?.width ?? 1200, window.screen?.height ?? 800) < 900;
+  return coarse && small ? "medium" : "high";
+}
+
 function detectSoftwareWebGL(): boolean {
   try {
     const probe = document.createElement("canvas");
@@ -177,6 +192,15 @@ export class BattleView {
   private container: HTMLElement;
   private cb: ViewCallbacks;
   private soft: boolean;
+  private qualitySetting: Quality;
+  private quality: QualityLevel = "high";
+  private fxScale = 1;
+  private fpsFrames = 0;
+  private fpsTime = 0;
+  private fpsWarmup = 4;
+  private slowWindows = 0;
+  private fps = 60;
+  private leafCount = 0;
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
@@ -240,13 +264,14 @@ export class BattleView {
 
   private difficultyName: string;
 
-  constructor(container: HTMLElement, level: LevelDef, speed: 1 | 2 | 3, cb: ViewCallbacks, opts: BattleOptions = {}) {
+  constructor(container: HTMLElement, level: LevelDef, speed: 1 | 2 | 3, cb: ViewCallbacks, opts: BattleOptions = {}, quality: Quality = "auto") {
     this.container = container;
     this.cb = cb;
     this.speed = speed;
     this.battle = new Battle(level, opts);
     this.difficultyName = DIFFICULTIES[opts.difficulty ?? "normal"].name;
     this.soft = detectSoftwareWebGL();
+    this.qualitySetting = quality;
 
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
@@ -258,7 +283,7 @@ export class BattleView {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.renderer.setPixelRatio(this.soft ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(1);
     this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = !this.soft;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -340,9 +365,77 @@ export class BattleView {
     dom.addEventListener("webglcontextrestored", this.onRestored);
     window.addEventListener("resize", this.onResize);
 
+    this.applyQuality(this.soft ? "low" : quality === "auto" ? guessQuality() : quality, true);
     if (!this.soft) this.renderer.compile(this.scene, this.camera);
     this.emitHud(true);
     this.tick();
+  }
+
+  /* ------------------------------ 畫質 ------------------------------ */
+
+  /** 換畫質設定（設定視窗用） */
+  setQuality(q: Quality): void {
+    this.qualitySetting = q;
+    this.slowWindows = 0;
+    this.fpsWarmup = 3;
+    this.applyQuality(this.soft ? "low" : q === "auto" ? (this.quality === "low" ? "low" : guessQuality()) : q);
+  }
+
+  private applyQuality(level: QualityLevel, first = false): void {
+    const prevShadow = this.renderer.shadowMap.enabled;
+    this.quality = level;
+    const dpr = window.devicePixelRatio || 1;
+    const ratio = level === "high" ? Math.min(dpr, 2) : level === "medium" ? Math.min(dpr, 1.5) : 1;
+    this.renderer.setPixelRatio(this.soft ? 1 : ratio);
+    const shadows = !this.soft && level !== "low";
+    this.renderer.shadowMap.enabled = shadows;
+    if (this.sunLight) {
+      this.sunLight.castShadow = shadows;
+      const size = level === "high" ? 2048 : 1024;
+      if (this.sunLight.shadow.mapSize.x !== size) {
+        this.sunLight.shadow.mapSize.set(size, size);
+        this.sunLight.shadow.map?.dispose();
+        this.sunLight.shadow.map = null;
+      }
+    }
+    // 開關陰影後材質要重新編譯
+    if (!first && prevShadow !== shadows) {
+      this.scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material;
+        if (!m) return;
+        (Array.isArray(m) ? m : [m]).forEach((x) => (x.needsUpdate = true));
+      });
+    }
+    this.fxScale = this.soft ? 0.34 : level === "high" ? 1 : level === "medium" ? 0.7 : 0.4;
+    if (this.leafCount) this.leafGeo.setDrawRange(0, Math.ceil(this.leafCount * (level === "high" ? 1 : level === "medium" ? 0.7 : 0.4)));
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    this.renderer.setSize(w, h);
+  }
+
+  /** 每 2 秒量一次每秒格數；自動畫質時太卡就往下調一級 */
+  private measureFps(rawDelta: number, paused: boolean): void {
+    if (document.hidden) return;
+    this.fpsFrames += 1;
+    this.fpsTime += rawDelta;
+    if (this.fpsTime < 2) return;
+    this.fps = this.fpsFrames / this.fpsTime;
+    this.fpsFrames = 0;
+    this.fpsTime = 0;
+    if (this.fpsWarmup > 0) {
+      this.fpsWarmup -= 2;
+      return;
+    }
+    if (this.qualitySetting !== "auto" || this.soft || paused || this.quality === "low") return;
+    if (this.fps < 38) this.slowWindows += 1;
+    else this.slowWindows = 0;
+    if (this.slowWindows >= 2) {
+      this.slowWindows = 0;
+      this.fpsWarmup = 4;
+      const next: QualityLevel = this.quality === "high" ? "medium" : "low";
+      this.applyQuality(next);
+      this.cb.onToast(`畫面有點卡，已自動把畫質調到「${QUALITY_NAME[next]}」。設定裡可以改回來。`);
+    }
   }
 
   /* ------------------------------ 場景 ------------------------------ */
@@ -560,6 +653,7 @@ export class BattleView {
 
   private setupLeaves(): void {
     const n = this.soft ? 60 : 160;
+    this.leafCount = n;
     const pos = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       pos[i * 3] = (Math.random() - 0.5) * 60;
@@ -1171,6 +1265,8 @@ export class BattleView {
         const e = b.enemies.find((x) => x.def.boss && !x.dead && !x.leaked);
         return e ? { name: e.def.name, hp: Math.ceil(e.hp), maxHp: e.maxHp, enraged: e.enraged } : null;
       })(),
+      fps: Math.round(this.fps),
+      quality: this.quality,
     };
     const key = JSON.stringify(hud);
     if (!force && key === this.lastHudKey) return;
@@ -1183,8 +1279,10 @@ export class BattleView {
   private tick = (): void => {
     if (this.disposed) return;
     this.timer.update();
-    const raw = Math.min(this.timer.getDelta(), 0.05);
+    const delta = this.timer.getDelta();
+    const raw = Math.min(delta, 0.05);
     const paused = gamePause.isPaused();
+    this.measureFps(delta, paused);
     if (!paused) {
       this.elapsed += raw;
       const total = raw * this.speed;
@@ -1932,7 +2030,7 @@ export class BattleView {
 
   /** 閃電：在點之間畫鋸齒狀的光（點的 y 沒給就是離地 1.2） */
   private bolt(points: Array<Vec2 & { y?: number }>, color: number, width: number): void {
-    const n = this.soft ? 2 : 4;
+    const n = this.fxScale < 0.5 ? 2 : 4;
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1];
       const b = points[i];
@@ -1962,7 +2060,7 @@ export class BattleView {
   }
 
   private burst(x: number, y: number, z: number, color: number, count: number, speed: number, up: number): void {
-    const n = this.soft ? Math.ceil(count / 3) : count;
+    const n = Math.max(1, Math.ceil(count * this.fxScale));
     for (let i = 0; i < n; i++) {
       const m = new THREE.Mesh(this.sparkGeo, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false }));
       m.position.set(x, y, z);

@@ -1,6 +1,7 @@
 // 存檔：關卡星等、天賦與設定。key 格式「遊戲名-save-v1:欄位」，跟原本三款完全分開。
 import type { Difficulty, TalentRanks } from "./data/meta";
 import type { MusicMode } from "../audio/music";
+import type { Quality } from "./render/BattleView";
 import type { BattleReport } from "./core/battle";
 import { emptyLife, newAchievements, type AchDef, type LifeStats } from "./data/achievements";
 
@@ -37,6 +38,10 @@ export interface Settings {
   musicVolume: number;
   /** 看完或略過第一關的引導教學 */
   tutorialDone: boolean;
+  /** 畫質：auto 依裝置、太卡自動降 */
+  quality: Quality;
+  /** 戰鬥畫面左上角顯示每秒格數 */
+  showFps: boolean;
 }
 
 function read<T>(field: string, fallback: T): T {
@@ -159,7 +164,7 @@ export function recordBattle(o: BattleOutcome): { progress: Progress; unlocked: 
 export function loadSettings(): Settings {
   const saved = read<Partial<Settings>>("settings", {});
   // 舊存檔看過說明的人，就當教學看過了
-  const defaults: Settings = { speed: 1, muted: false, seenIntro: false, difficulty: "normal", musicMode: "auto", musicVolume: 0.6, tutorialDone: !!saved.seenIntro };
+  const defaults: Settings = { speed: 1, muted: false, seenIntro: false, difficulty: "normal", musicMode: "auto", musicVolume: 0.6, tutorialDone: !!saved.seenIntro, quality: "auto", showFps: false };
   return { ...defaults, ...saved };
 }
 
